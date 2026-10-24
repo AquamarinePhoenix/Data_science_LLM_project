@@ -1,7 +1,8 @@
+from pathlib import Path
 from raglib.chunking import make_chunks
 from raglib.log import clear_log, write_to_log
-from pathlib import Path
-from raglib.cli import run as rag_cli_main
+from raglib.command import run as command_run
+from raglib.config import DOCS_PATH
 
 def test__():
     doc = {
@@ -27,13 +28,12 @@ def test__():
 
 def main():
     clear_log()
-
-    docs_path = Path(__file__).resolve().parent / "docs"
-
     write_to_log("Lithuanian Labour Law RAG")
     write_to_log("1. Ingest documents")
     write_to_log("2. Ask a question")
     write_to_log("3. Exit")
+
+    docs_path = Path(DOCS_PATH)
 
     while True:
         choice = input("\nChoose an option: ").strip()
@@ -43,7 +43,7 @@ def main():
             import sys
 
             sys.argv = ["lt-rag", "ingest", str(docs_path)]
-            rag_cli_main()
+            command_run()
 
         elif choice == "2":
             question = input("Enter your question: ").strip()
@@ -57,7 +57,7 @@ def main():
             import sys
 
             sys.argv = ["lt-rag", "ask", question]
-            rag_cli_main()
+            command_run()
 
         elif choice == "3":
             write_to_log("Goodbye!")

@@ -1,17 +1,23 @@
 import os
 from pathlib import Path
 
+from dotenv import load_dotenv
+
+load_dotenv()
+
+#models
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434").rstrip("/")
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen3:4b")
 EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "BAAI/bge-m3")
+
+#essentials
 DATA_DIR = Path(os.getenv("RAG_DATA_DIR", "./data"))
 INDEX_PATH = DATA_DIR / "faiss.index"
 CHUNKS_PATH = DATA_DIR / "chunks.jsonl"
-CHUNK_CHARS = int(os.getenv("RAG_CHUNK_CHARS", "1800"))
-CHUNK_OVERLAP_CHARS = int(os.getenv("RAG_CHUNK_OVERLAP_CHARS", "250"))
-DEFAULT_TOP_K = int(os.getenv("RAG_TOP_K", "5"))
 SUPPORTED = {".txt", ".md", ".html", ".htm", ".pdf", ".docx"}
 USER_AGENT = "LT-Labour-Law-RAG/0.1 (local research prototype)"
+DOCS_PATH = "docs"
+HF_TOKEN = os.getenv("HF_TOKEN") or None
 
 SYSTEM_PROMPT = """
     You are a careful legal information assistant focused on Lithuanian labour law.
@@ -24,3 +30,11 @@ SYSTEM_PROMPT = """
     Answer in the same language as the user's question unless they request another language.
     This is legal information, not a substitute for advice from a qualified professional.
 """
+
+#hyperparams
+CHUNK_CHARS = int(os.getenv("RAG_CHUNK_CHARS", "1800"))
+CHUNK_OVERLAP_CHARS = int(os.getenv("RAG_CHUNK_OVERLAP_CHARS", "250"))
+
+DEFAULT_TOP_K = int(os.getenv("RAG_TOP_K", "5"))
+OLLAMA_TEMPERATURE = float(os.getenv("OLLAMA_TEMPERATURE", "0.1"))
+OLLAMA_TIMEOUT = int(os.getenv("OLLAMA_TIMEOUT", "300"))

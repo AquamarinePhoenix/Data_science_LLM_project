@@ -1,6 +1,6 @@
 from __future__ import annotations
 import requests
-from raglib.config import OLLAMA_MODEL, OLLAMA_URL, SYSTEM_PROMPT
+from raglib.config import OLLAMA_MODEL, OLLAMA_URL, SYSTEM_PROMPT, OLLAMA_TEMPERATURE, OLLAMA_TIMEOUT
 
 def build_context(chunks: list[dict]) -> str:
     blocks = []
@@ -35,9 +35,9 @@ def answer_question(question: str, chunks: list[dict]) -> str:
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": prompt},
             ],
-            "options": {"temperature": 0.1},
+            "options": {"temperature": OLLAMA_TEMPERATURE},
         },
-        timeout=300,
+        timeout=OLLAMA_TIMEOUT,
     )
     response.raise_for_status()
     data = response.json()

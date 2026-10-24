@@ -3,7 +3,7 @@ import argparse
 from pathlib import Path
 import sys
 from raglib.ingest import iter_local_documents, read_url, source_record
-from raglib.index import LocalIndex
+from raglib.index import get_model, add_documents, search
 from raglib.answer import answer_question
 from raglib.config import DEFAULT_TOP_K
 from raglib.log import write_to_log
@@ -14,8 +14,8 @@ def cmd_ingest(args):
     if not documents:
         write_to_log(f"No supported documents found.")
         return 1
-    index = LocalIndex()
-    count = index.add_documents(documents)
+    model = get_model()
+    count = add_documents(documents, model)
     write_to_log(f"Ingested {len(documents)} document(s); added {count} new chunk(s).")
     return 0
 
@@ -32,14 +32,15 @@ def cmd_ingest_url(args):
     if not documents:
         write_to_log(f"No usable web documents found.")
         return 1
-    count = LocalIndex().add_documents(documents)
+    model = get_model()
+    count = add_documents(documents, model)
     write_to_log(f"Ingested {len(documents)} URL(s); added {count} new chunk(s).")
     return 0
 
 
 def cmd_ask(args):
-    index = LocalIndex()
-    chunks = index.search(args.question, top_k=args.top_k)
+    model = get_model()
+    chunks = search(args.question, model, top_k=args.top_k)
     if not chunks:
         write_to_log(f"No relevant evidence found.")
         return 0

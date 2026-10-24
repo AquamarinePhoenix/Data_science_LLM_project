@@ -6,3 +6,5 @@ documents/*
 !documents/.gitkeep
 .env
 *.egg-info/
+log/
+.vscode/

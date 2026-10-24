@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterable
 from urllib.parse import urlparse
-import fitz
+import pymupdf
 import requests
 from bs4 import BeautifulSoup
 from docx import Document
@@ -46,8 +46,9 @@ def read_file(path: Path) -> tuple[str, str]:
         text, title = html_to_text(html)
         return text, title or path.stem
     if suffix == ".pdf":
-        doc = fitz.open(path)
+        doc = pymupdf.open(path)
         text = "\n\n".join(page.get_text("text") for page in doc)
+        doc.close()
         return clean_text(text), path.stem
     if suffix == ".docx":
         doc = Document(path)

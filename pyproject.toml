@@ -11,10 +11,11 @@ dependencies = [
   "sentence-transformers>=3.0.0",
   "faiss-cpu>=1.8.0",
   "numpy>=1.26.0",
+  "python-dotenv>=1.0.1",
 ]
 
 [project.scripts]
-lt-rag = "lt_rag.cli:main"
+lt-rag = "raglib.command:run"
 
 [tool.setuptools.packages.find]
-include = ["lt_rag*"]
+include = ["raglib*"]
