@@ -1,4 +1,7 @@
 from raglib.chunking import make_chunks
+from raglib.log import clear_log, write_to_log
+from pathlib import Path
+from raglib.cli import run as rag_cli_main
 
 def test__():
     doc = {
@@ -7,14 +10,62 @@ def test__():
         "source": "https://example.test/law",
         "language": "lt",
         "retrieved_at": "2026-01-01T00:00:00+00:00",
-        "text": "1 straipsnis. Bendrosios nuostatos\nPirmas tekstas.\n\n2 straipsnis. Kitos nuostatos\nAntras tekstas."
+        "text": (
+            "1 straipsnis. Bendrosios nuostatos\n"
+            "Pirmas tekstas.\n\n"
+            "2 straipsnis. Kitos nuostatos\n"
+            "Antras tekstas."
+        ),
     }
+
     chunks = make_chunks(doc, max_chars=100, overlap=10)
-    assert len(chunks) >= 2
+
+    assert len(chunks) >= 2, "Expected at least two chunks"
     assert all(c["source"] == doc["source"] for c in chunks)
     assert any(c["article_number"] == "1" for c in chunks)
     assert any(c["article_number"] == "2" for c in chunks)
 
+def main():
+    clear_log()
+
+    docs_path = Path(__file__).resolve().parent / "docs"
+
+    write_to_log("Lithuanian Labour Law RAG")
+    write_to_log("1. Ingest documents")
+    write_to_log("2. Ask a question")
+    write_to_log("3. Exit")
+
+    while True:
+        choice = input("\nChoose an option: ").strip()
+
+        if choice == "1":
+            write_to_log(f"Starting ingestion: {docs_path}")
+            import sys
+
+            sys.argv = ["lt-rag", "ingest", str(docs_path)]
+            rag_cli_main()
+
+        elif choice == "2":
+            question = input("Enter your question: ").strip()
+
+            if not question:
+                write_to_log("Please enter a question.")
+                continue
+
+            write_to_log(f"Question: {question}")
+
+            import sys
+
+            sys.argv = ["lt-rag", "ask", question]
+            rag_cli_main()
+
+        elif choice == "3":
+            write_to_log("Goodbye!")
+            break
+
+        else:
+            write_to_log("Invalid option. Choose 1, 2, or 3.")
+
+
 if __name__ == "__main__":
-    test__()
-    print("Chunking test passed")
+    main()

@@ -9,9 +9,7 @@ import fitz
 import requests
 from bs4 import BeautifulSoup
 from docx import Document
-
-SUPPORTED = {".txt", ".md", ".html", ".htm", ".pdf", ".docx"}
-USER_AGENT = "LT-Labour-Law-RAG/0.1 (local research prototype)"
+from raglib.config import USER_AGENT, SUPPORTED
 
 
 def stable_id(text: str, source: str) -> str:
