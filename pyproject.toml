@@ -1,0 +1,20 @@
+[project]
+name = "lt-labour-law-rag"
+version = "0.1.0"
+description = "Local-first bilingual Lithuanian labour-law RAG prototype"
+requires-python = ">=3.11"
+dependencies = [
+  "requests>=2.32.0",
+  "beautifulsoup4>=4.12.3",
+  "pymupdf>=1.24.0",
+  "python-docx>=1.1.2",
+  "sentence-transformers>=3.0.0",
+  "faiss-cpu>=1.8.0",
+  "numpy>=1.26.0",
+]
+
+[project.scripts]
+lt-rag = "lt_rag.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["lt_rag*"]
