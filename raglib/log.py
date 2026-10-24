@@ -1,5 +1,6 @@
 from pathlib import Path
 from datetime import datetime
+from uuid import uuid4
 
 project_root = Path(__file__).resolve().parent.parent
 
@@ -9,9 +10,16 @@ history_file = project_root / "log" / "log#his.txt"
 log_file.touch(exist_ok=True)
 history_file.touch(exist_ok=True)
 
-def write_to_log(text: str) -> None:
-    timestamp = datetime.now().isoformat(sep=" ", timespec="seconds")
-    message = f"({timestamp}) {text}"
+def create_run_id() -> str:
+    return str(uuid4())
+
+def write_to_log(text: str, run_id: str | None = None) -> None:
+    timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+    if run_id:
+        message = f"[{timestamp}] [RUN: {run_id}] {text}"
+    else:
+        message = f"[{timestamp}] {text}"
 
     print(f"{message}\n")
 
