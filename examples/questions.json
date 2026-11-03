@@ -1,0 +1,154 @@
+[
+  {
+    "id": "q01",
+    "split": "development",
+    "language": "en",
+    "topic": "probation period",
+    "question": "What is the probation period for a new employee?",
+    "expected_articles": ["36"]
+  },
+  {
+    "id": "q02",
+    "split": "development",
+    "language": "en",
+    "topic": "annual leave days",
+    "question": "How many days of annual leave does an employee get?",
+    "expected_articles": ["126"]
+  },
+  {
+    "id": "q03",
+    "split": "development",
+    "language": "en",
+    "topic": "maximum weekly working time including overtime",
+    "question": "What is the maximum weekly working time, including overtime?",
+    "expected_articles": ["114"]
+  },
+  {
+    "id": "q04",
+    "split": "development",
+    "language": "en",
+    "topic": "maximum duration of a fixed-term contract",
+    "question": "What is the maximum duration of a fixed-term employment contract?",
+    "expected_articles": ["68"]
+  },
+  {
+    "id": "q05",
+    "split": "development",
+    "language": "en",
+    "topic": "remote work for a parent of a child under 8",
+    "question": "Can a parent of a child under 8 work remotely?",
+    "expected_articles": ["52"]
+  },
+  {
+    "id": "q06",
+    "split": "development",
+    "language": "en",
+    "topic": "who sets the minimum wage",
+    "question": "Who sets the minimum wage in Lithuania?",
+    "expected_articles": ["141"]
+  },
+  {
+    "id": "q07",
+    "split": "development",
+    "language": "en",
+    "topic": "notice when dismissing without the employee's fault",
+    "question": "How much notice must an employer give when dismissing an employee without the employee's fault?",
+    "expected_articles": ["57"]
+  },
+  {
+    "id": "q08",
+    "split": "development",
+    "language": "en",
+    "topic": "paternity leave",
+    "question": "How long is paternity leave for a father?",
+    "expected_articles": ["133"]
+  },
+  {
+    "id": "q09",
+    "split": "development",
+    "language": "en",
+    "topic": "maternity leave",
+    "question": "How long is maternity leave?",
+    "expected_articles": ["132"]
+  },
+  {
+    "id": "q10",
+    "split": "development",
+    "language": "en",
+    "topic": "notice when quitting",
+    "question": "How much notice must I give if I want to quit my job?",
+    "expected_articles": ["55"]
+  },
+  {
+    "id": "q11",
+    "split": "development",
+    "language": "en",
+    "topic": "extra pay for night work or public holidays",
+    "question": "How much extra am I paid for working at night or on a public holiday?",
+    "expected_articles": ["144"]
+  },
+  {
+    "id": "q12",
+    "split": "development",
+    "language": "en",
+    "topic": "when and how often pay is paid",
+    "question": "When and how often must my pay be paid?",
+    "expected_articles": ["146"]
+  },
+  {
+    "id": "q13",
+    "split": "development",
+    "language": "en",
+    "topic": "no work for the employee",
+    "question": "What happens if the employer has no work for me to do?",
+    "expected_articles": ["47"]
+  },
+  {
+    "id": "q14",
+    "split": "development",
+    "language": "en",
+    "topic": "extra hours beyond the schedule",
+    "question": "Can the employer make me work extra hours beyond my schedule?",
+    "expected_articles": ["119"]
+  },
+  {
+    "id": "q15",
+    "split": "development",
+    "language": "en",
+    "topic": "car tax (not in the Code)",
+    "question": "How much is the annual car tax in Lithuania?",
+    "expected_articles": []
+  },
+  {
+    "id": "q16",
+    "split": "development",
+    "language": "lt",
+    "topic": "maximum probation period",
+    "question": "Koks yra maksimalus išbandymo terminas?",
+    "expected_articles": ["36"]
+  },
+  {
+    "id": "q17",
+    "split": "development",
+    "language": "lt",
+    "topic": "remote work for a parent of a child under 8",
+    "question": "Ar darbdavys privalo leisti darbuotojui dirbti nuotoliniu būdu, jei darbuotojas augina vaiką iki aštuonerių metų?",
+    "expected_articles": ["52"]
+  },
+  {
+    "id": "q18",
+    "split": "development",
+    "language": "lt",
+    "topic": "paternity leave",
+    "question": "Kiek trunka tėvystės atostogos?",
+    "expected_articles": ["133"]
+  },
+  {
+    "id": "q19",
+    "split": "development",
+    "language": "lt",
+    "topic": "who sets the minimum wage",
+    "question": "Kas nustato minimalųjį darbo užmokestį Lietuvoje?",
+    "expected_articles": ["141"]
+  }
+]

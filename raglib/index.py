@@ -1,124 +1,168 @@
+"""Save and load the search index of one embedding model, and check that it is current."""
+
 from __future__ import annotations
+
+import hashlib
 import json
-import faiss
-from sentence_transformers import SentenceTransformer
-from raglib.config import (DATA_DIR, EMBEDDING_MODEL, INDEX_PATH, CHUNKS_PATH, HF_TOKEN,)
-from raglib.chunking import make_chunks
-from raglib.log import write_to_log
+from pathlib import Path
 
-def get_model() -> SentenceTransformer:
-    if HF_TOKEN:
-        write_to_log("HF token is provided.")
-        return SentenceTransformer(
-            EMBEDDING_MODEL,
-            token=HF_TOKEN,
-        )
+import numpy as np
 
-    write_to_log("No HF token is provided.")
-    return SentenceTransformer(EMBEDDING_MODEL)
+from raglib import config
+from raglib.articles import LawVersion, newest_version
+from raglib.ingest import find_law_files
+from raglib.log import timestamp_now
 
-def load_chunks(required: bool = True) -> list[dict]:
-    if not CHUNKS_PATH.exists():
-        if required:
-            raise FileNotFoundError(
-                "No index found. Run `lt-rag ingest` first."
-            )
-        return []
+METADATA_FILE_NAME = "index.json"
+EMBEDDINGS_FILE_NAME = "embeddings.npy"
+SAFE_FOLDER_CHARACTERS = "-_."
 
-    with CHUNKS_PATH.open(encoding="utf-8") as file:
-        return [
-            json.loads(line)
-            for line in file
-            if line.strip()
-        ]
 
-def add_documents(
-    documents: list[dict],
-    model: SentenceTransformer,
-) -> int:
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
+def index_folder(embedding_model: str, index_dir: Path | None = None) -> Path:
+    """Folder of one embedding model, for example qwen3-embedding:0.6b -> qwen3-embedding_0.6b."""
+    if index_dir is None:
+        index_dir = config.INDEX_DIR
 
-    new_chunks = []
-    for document in documents:
-        new_chunks.extend(make_chunks(document))
+    safe_name = ""
+    for character in embedding_model:
+        if character.isalnum() or character in SAFE_FOLDER_CHARACTERS:
+            safe_name += character
+        else:
+            safe_name += "_"
+    return index_dir / safe_name
 
-    if not new_chunks:
-        return 0
 
-    existing = load_chunks(required=False)
-    seen = {chunk["chunk_id"] for chunk in existing}
+def build_index_command(embedding_model: str) -> str:
+    return f"python main.py build-index --embedding-model {embedding_model}"
 
-    new_chunks = [
-        chunk
-        for chunk in new_chunks
-        if chunk["chunk_id"] not in seen
-    ]
 
-    if not new_chunks:
-        return 0
+def file_fingerprint(path: Path) -> str:
+    """Hash of the file content, so a change is noticed."""
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
-    all_chunks = existing + new_chunks
-    texts = [chunk["text"] for chunk in new_chunks]
 
-    vectors = model.encode(
-        texts,
-        normalize_embeddings=True,
-        convert_to_numpy=True,
-        show_progress_bar=True,
-    ).astype("float32")
+def count_chunks_of_law(law: LawVersion, chunks: list[dict]) -> int:
+    count = 0
+    for chunk in chunks:
+        if chunk["source_file"] == law.path.name:
+            count += 1
+    return count
 
-    if INDEX_PATH.exists() and existing:
-        index = faiss.read_index(str(INDEX_PATH))
-        index.add(vectors)
-    else:
-        index = faiss.IndexFlatIP(vectors.shape[1])
-        index.add(vectors)
 
-    faiss.write_index(index, str(INDEX_PATH))
+def make_file_info(law: LawVersion, chunk_count: int) -> dict:
+    return {
+        "name": law.path.name,
+        "valid_from": law.valid_from,
+        "valid_to": law.valid_to,
+        "article_count": len(law.articles),
+        "chunk_count": chunk_count,
+        "sha256": file_fingerprint(law.path),
+    }
 
-    with CHUNKS_PATH.open("w", encoding="utf-8") as file:
-        for chunk in all_chunks:
-            file.write(
-                json.dumps(chunk, ensure_ascii=False) + "\n"
-            )
 
-    return len(new_chunks)
+def make_metadata(embedding_model: str, laws: list[LawVersion], chunks: list[dict]) -> dict:
+    files = []
+    for law in sorted(laws, key=lambda law: law.valid_from):
+        files.append(make_file_info(law, count_chunks_of_law(law, chunks)))
 
-def search(
-    query: str,
-    model: SentenceTransformer,
-    top_k: int = 5,
-) -> list[dict]:
-    if not INDEX_PATH.exists():
+    return {
+        "created_at": timestamp_now(),
+        "embedding_model": embedding_model,
+        "max_chunk_chars": config.MAX_CHUNK_CHARS,
+        "newest_version": newest_version(laws).valid_from,
+        "files": files,
+        "chunks": chunks,
+    }
+
+
+def save_index(
+    embedding_model: str,
+    laws: list[LawVersion],
+    chunks: list[dict],
+    embeddings: np.ndarray,
+    index_dir: Path | None = None,
+) -> dict:
+    """Write index.json and embeddings.npy into the folder of this embedding model."""
+    metadata = make_metadata(embedding_model, laws, chunks)
+
+    folder = index_folder(embedding_model, index_dir)
+    folder.mkdir(parents=True, exist_ok=True)
+    metadata_path = folder / METADATA_FILE_NAME
+    embeddings_path = folder / EMBEDDINGS_FILE_NAME
+
+    np.save(embeddings_path, embeddings)
+    with open(metadata_path, "w", encoding="utf-8") as file:
+        json.dump(metadata, file, ensure_ascii=False, indent=2)
+
+    print(f"Index written to {metadata_path}")
+    print(f"Vectors written to {embeddings_path}")
+    return metadata
+
+
+def load_index(
+    embedding_model: str,
+    index_dir: Path | None = None,
+) -> tuple[dict, np.ndarray]:
+    """Load the index of one embedding model from disk."""
+    folder = index_folder(embedding_model, index_dir)
+    metadata_path = folder / METADATA_FILE_NAME
+    embeddings_path = folder / EMBEDDINGS_FILE_NAME
+    build_command = build_index_command(embedding_model)
+
+    if not metadata_path.exists() or not embeddings_path.exists():
         raise FileNotFoundError(
-            "No index found. Run `lt-rag ingest` first."
+            f"There is no index for embedding model '{embedding_model}' yet. "
+            f"Build it with: {build_command}"
         )
 
-    chunks = load_chunks()
-    if not chunks:
-        return []
+    with open(metadata_path, encoding="utf-8") as file:
+        metadata = json.load(file)
+    embeddings = np.load(embeddings_path)
 
-    index = faiss.read_index(str(INDEX_PATH))
+    if metadata["embedding_model"] != embedding_model:
+        raise RuntimeError(
+            f"{folder} was built for '{metadata['embedding_model']}', not '{embedding_model}'. "
+            f"Rebuild it with: {build_command}"
+        )
 
-    query_vector = model.encode(
-        [query],
-        normalize_embeddings=True,
-        convert_to_numpy=True,
-    ).astype("float32")
+    if len(metadata["chunks"]) != len(embeddings):
+        raise RuntimeError(
+            f"The index in {folder} is broken: it has a different number of passages "
+            f"and vectors. Rebuild it with: {build_command}"
+        )
 
-    scores, ids = index.search(
-        query_vector,
-        min(top_k, len(chunks)),
-    )
+    return metadata, embeddings
 
-    results = []
 
-    for score, idx in zip(scores[0], ids[0]):
-        if idx < 0:
-            continue
+def find_index_problems(metadata: dict, docs_dir: Path | None = None) -> list[str]:
+    """Return the reasons why the index is out of date."""
+    if docs_dir is None:
+        docs_dir = config.DOCS_DIR
+    problems = []
 
-        item = dict(chunks[int(idx)])
-        item["score"] = float(score)
-        results.append(item)
+    if metadata["max_chunk_chars"] != config.MAX_CHUNK_CHARS:
+        problems.append("the chunk size setting is different")
 
-    return results
+    current_files = {}
+    for path in find_law_files(docs_dir):
+        current_files[path.name] = path
+
+    indexed_names = []
+    for info in metadata["files"]:
+        name = info["name"]
+        indexed_names.append(name)
+        if name not in current_files:
+            problems.append(f"the file {name} is gone from {docs_dir.name}/")
+        elif file_fingerprint(current_files[name]) != info["sha256"]:
+            problems.append(f"{name} is different now")
+
+    for name in current_files:
+        if name not in indexed_names:
+            problems.append(f"{docs_dir.name}/ has a new file, {name}")
+
+    return problems
+
+
+def list_versions(metadata: dict) -> list[dict]:
+    """Return the law versions stored in the index, oldest first."""
+    return sorted(metadata["files"], key=lambda info: info["valid_from"])
