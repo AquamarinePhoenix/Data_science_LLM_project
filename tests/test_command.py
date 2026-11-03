@@ -1,0 +1,163 @@
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+import raglib.command as command
+from raglib import config
+from raglib.command import print_result, run
+
+INSTALLED = [
+    {"name": "gemma4:12b", "capabilities": ["completion"]},
+    {"name": "llama3:8b", "capabilities": ["completion"]},
+    {"name": "qwen3-embedding:0.6b", "capabilities": ["embedding"]},
+    {"name": "bge-m3", "capabilities": ["embedding"]},
+]
+
+RECORD = {
+    "question": "How long is probation?",
+    "language": "en",
+    "version": {"valid_from": "2026-11-01", "valid_to": None, "source_file": "code.docx"},
+    "retrieved": [
+        {"article": "36", "title": "Probation", "source_file": "code.docx", "valid_from": "2026-11-01",
+         "valid_to": None, "score": 0.91, "used_in_prompt": True},
+    ],
+    "answer": "Three months [36]",
+    "quotes": [
+        {"article": "36", "quote": "exact words", "verified": True, "added_by_program": False},
+        {"article": "36", "quote": "made up words", "verified": False, "added_by_program": False},
+    ],
+    "notice": "Not legal advice.",
+    "models": {"answer": "llama3:8b", "embedding": "bge-m3"},
+    "elapsed_seconds": 1.5,
+    "tokens": {"prompt": 10, "answer": 5, "total": 15},
+}
+
+
+@pytest.fixture
+def calls(monkeypatch):
+    seen = {"ask": [], "build": []}
+
+    def fake_ask(question, run_settings, metadata, embeddings, **kwargs):
+        seen["ask"].append((question, run_settings))
+        return RECORD
+
+    monkeypatch.setattr(command, "list_installed_models", lambda: INSTALLED)
+    monkeypatch.setattr(command, "ask_question", fake_ask)
+    monkeypatch.setattr(command, "load_checked_index", lambda model: ({}, np.zeros((1, 2))))
+    monkeypatch.setattr(command, "build_search_index", lambda model: seen["build"].append(model) or {})
+    return seen
+
+
+def test_ask_passes_chosen_models_on(calls):
+    run(["ask", "question", "--answer-model", "llama3:8b", "--embedding-model", "bge-m3"])
+    assert len(calls["ask"]) == 1
+    settings = calls["ask"][0][1]
+    assert calls["ask"][0][0] == "question"
+    assert settings["answer_model"] == "llama3:8b"
+    assert settings["embedding_model"] == "bge-m3:latest"
+
+
+def test_uninstalled_answer_model_is_refused_with_its_name(calls, capsys):
+    assert run(["ask", "question", "--answer-model", "nothere:1b"]) == 1
+    error = capsys.readouterr().err
+    assert "nothere:1b" in error
+    assert "answer" in error
+    assert calls["ask"] == []
+
+
+def test_uninstalled_embedding_model_is_refused_with_its_name(calls, capsys):
+    assert run(["ask", "question", "--embedding-model", "nothere"]) == 1
+    error = capsys.readouterr().err
+    assert "nothere" in error
+    assert "embedding" in error
+    assert calls["ask"] == []
+
+
+def test_bare_model_name_is_accepted_when_latest_is_installed(calls, monkeypatch):
+    installed = [
+        {"name": "gemma4:12b", "capabilities": ["completion"]},
+        {"name": "bge-m3:latest", "capabilities": ["embedding"]},
+    ]
+    monkeypatch.setattr(command, "list_installed_models", lambda: installed)
+    assert run(["ask", "question", "--answer-model", "gemma4:12b", "--embedding-model", "bge-m3"]) == 0
+    assert calls["ask"][0][1]["embedding_model"] == "bge-m3:latest"
+
+
+def test_settings_for_a_command_without_answer_model_do_not_check_the_answer_model(monkeypatch):
+    only_embedding = [{"name": "qwen3-embedding:0.6b", "capabilities": ["embedding"]}]
+    monkeypatch.setattr(command, "list_installed_models", lambda: only_embedding)
+    args = command.build_parser().parse_args(["retrieve"])
+    settings = command.make_settings_from_arguments(args, needs_answer_model=False)
+    assert settings["embedding_model"] == "qwen3-embedding:0.6b"
+
+
+def test_settings_for_a_command_with_an_answer_model_refuse_one_that_is_missing(monkeypatch):
+    only_embedding = [{"name": "qwen3-embedding:0.6b", "capabilities": ["embedding"]}]
+    monkeypatch.setattr(command, "list_installed_models", lambda: only_embedding)
+    args = command.build_parser().parse_args(["ask", "question"])
+    with pytest.raises(ValueError, match=config.ANSWER_MODEL):
+        command.make_settings_from_arguments(args, needs_answer_model=True)
+
+
+def test_every_command_has_the_flags_the_settings_need():
+    parser = command.build_parser()
+    commands = [
+        ["build-index"], ["versions"], ["models"], ["ask", "q"], ["chat"], ["examples"], ["retrieve"],
+    ]
+    for argv in commands:
+        args = parser.parse_args(argv)
+        for name in ("answer_model", "embedding_model", "valid_from", "word_list", "keyword_bonus"):
+            assert hasattr(args, name), f"{argv[0]} has no {name}"
+
+
+def test_expected_errors_are_defined_once_in_command():
+    assert set(command.EXPECTED_ERRORS) >= {RuntimeError, ValueError, FileNotFoundError}
+
+
+def test_an_expected_error_gives_exit_code_1_and_a_message(calls, monkeypatch, capsys):
+    def broken(model):
+        raise RuntimeError("The search index is out of date")
+
+    monkeypatch.setattr(command, "load_checked_index", broken)
+    assert run(["ask", "question"]) == 1
+    assert "The search index is out of date" in capsys.readouterr().err
+
+
+def test_models_command_prints_installed_answer_and_embedding_models(calls, capsys):
+    run(["models"])
+    out = capsys.readouterr().out
+    for name in ("gemma4:12b", "llama3:8b", "qwen3-embedding:0.6b", "bge-m3"):
+        assert name in out
+
+
+def test_build_index_builds_for_the_chosen_embedding_model(calls):
+    run(["build-index", "--embedding-model", "bge-m3"])
+    assert calls["build"] == ["bge-m3:latest"]
+
+
+def test_print_result_shows_models_answer_sources_and_quote_statuses(capsys):
+    print_result(RECORD)
+    out = capsys.readouterr().out
+    assert "llama3:8b" in out
+    assert "bge-m3" in out
+    assert "Three months [36]" in out
+    assert "Article 36" in out
+    assert "verified" in out.lower()
+    assert "NOT VERIFIED" in out
+
+
+def test_print_result_marks_a_cited_article_with_superscript_number(capsys):
+    record = {
+        **RECORD,
+        "answer": "See [72¹].",
+        "retrieved": [
+            {**RECORD["retrieved"][0], "article": "72¹"},
+            {**RECORD["retrieved"][0], "article": "5"},
+        ],
+    }
+    print_result(record)
+    lines = capsys.readouterr().out.splitlines()
+    cited = [number for number, line in enumerate(lines) if "cited in the answer" in line]
+    assert len(cited) == 1
+    assert "Article 72¹" in lines[cited[0] - 1]
