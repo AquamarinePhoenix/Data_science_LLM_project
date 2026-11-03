@@ -1,10 +1,10 @@
 .venv/
 __pycache__/
 *.py[cod]
-data/
-documents/*
-!documents/.gitkeep
-.env
+.pytest_cache/
 *.egg-info/
-log/
+.env
 .vscode/
+.DS_Store
+index/
+logs/run_log.txt

@@ -1,0 +1,78 @@
+from __future__ import annotations
+
+import importlib
+
+import pytest
+
+from raglib import config
+
+ENV_NAMES = [
+    "ANSWER_MODEL", "OLLAMA_MODEL", "EMBEDDING_MODEL", "OLLAMA_TIMEOUT",
+    "RAG_TOP_K", "OLLAMA_TEMPERATURE",
+]
+
+
+@pytest.fixture
+def reload_config(monkeypatch):
+    for name in ENV_NAMES:
+        monkeypatch.delenv(name, raising=False)
+
+    def reload():
+        return importlib.reload(config)
+
+    yield reload
+    monkeypatch.undo()
+    importlib.reload(config)
+
+
+def test_default_models_are_gemma_and_qwen3_embedding(reload_config):
+    settings = reload_config()
+    assert settings.ANSWER_MODEL == "gemma4:12b"
+    assert settings.EMBEDDING_MODEL == "qwen3-embedding:0.6b"
+
+
+def test_answer_model_env_variable_overrides_default(reload_config, monkeypatch):
+    monkeypatch.setenv("ANSWER_MODEL", "llama3:8b")
+    assert reload_config().ANSWER_MODEL == "llama3:8b"
+
+
+def test_old_ollama_model_env_variable_still_works(reload_config, monkeypatch):
+    monkeypatch.setenv("OLLAMA_MODEL", "old-model:1b")
+    assert reload_config().ANSWER_MODEL == "old-model:1b"
+
+
+def test_answer_model_env_beats_old_ollama_model_env(reload_config, monkeypatch):
+    monkeypatch.setenv("ANSWER_MODEL", "new:1b")
+    monkeypatch.setenv("OLLAMA_MODEL", "old:1b")
+    assert reload_config().ANSWER_MODEL == "new:1b"
+
+
+def test_embedding_model_env_variable_overrides_default(reload_config, monkeypatch):
+    monkeypatch.setenv("EMBEDDING_MODEL", "bge-m3")
+    assert reload_config().EMBEDDING_MODEL == "bge-m3"
+
+
+def test_timeout_defaults_to_600_and_env_overrides(reload_config, monkeypatch):
+    assert reload_config().OLLAMA_TIMEOUT == 600
+    monkeypatch.setenv("OLLAMA_TIMEOUT", "30")
+    assert reload_config().OLLAMA_TIMEOUT == 30
+
+
+def test_numeric_settings_can_be_set_by_env(reload_config, monkeypatch):
+    monkeypatch.setenv("RAG_TOP_K", "9")
+    monkeypatch.setenv("OLLAMA_TEMPERATURE", "0.5")
+    settings = reload_config()
+    assert settings.TOP_K == 9
+    assert settings.TEMPERATURE == 0.5
+
+
+def test_docs_folder_is_inside_project_root():
+    assert config.DOCS_DIR == config.PROJECT_ROOT / "docs"
+
+
+def test_only_qwen3_embedding_uses_instruction():
+    assert config.INSTRUCTION_MODELS == ("qwen3-embedding",)
+
+
+def test_system_prompt_is_in_config():
+    assert "Lithuanian labour law" in config.SYSTEM_PROMPT

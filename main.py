@@ -1,51 +1,83 @@
-from pathlib import Path
-from raglib.log import clear_log, write_to_log
-from raglib.config import DOCS_PATH
-from raglib.pipeline import answer_user_question, ingest_local_documents, run_pipeline
+from __future__ import annotations
+
+import sys
+
+from raglib import config
+from raglib.command import EXPECTED_ERRORS, run
+from raglib.models import answer_model_names, choose_from_list, embedding_model_names
+from raglib.ollama_client import list_installed_models
 
 
-def show_menu() -> None:
-    """Display the available interactive options."""
-    write_to_log("Lithuanian Labour Law RAG")
-    write_to_log("Options:")
-    write_to_log("1. Ingest documents")
-    write_to_log("2. Ask a question")
-    write_to_log("3. Exit")
+def show_menu(answer_model: str, embedding_model: str) -> None:
+    print()
+    print("Lithuanian Labour Code helper")
+    print(f"Models: answer {answer_model}, embedding {embedding_model}")
+    print("1. Choose the models")
+    print("2. Build index for the embedding model")
+    print("3. Ask a question")
+    print("4. Run the example questions")
+    print("5. Exit")
 
 
-def main_process():
-    docs_path = Path(DOCS_PATH)
+def choose_models(answer_model: str, embedding_model: str) -> tuple[str, str]:
+    installed = list_installed_models()
+    answer_model = choose_from_list(
+        "Answer model", answer_model_names(installed), answer_model
+    )
+    embedding_model = choose_from_list(
+        "Embedding model", embedding_model_names(installed), embedding_model
+    )
+    return answer_model, embedding_model
+
+
+def ask_in_menu(answer_model: str, embedding_model: str) -> None:
+    question = input("Type your question: ").strip()
+    if not question:
+        print("A question is needed.")
+        return
+    run(["ask", question, "--answer-model", answer_model, "--embedding-model", embedding_model])
+
+
+def main_process() -> None:
+    """The menu runs the same commands as the command line, so both behave the same."""
+    answer_model = config.ANSWER_MODEL
+    embedding_model = config.EMBEDDING_MODEL
 
     while True:
-        show_menu()
+        show_menu(answer_model, embedding_model)
         choice = input("\nChoose an option: ").strip()
 
-        if choice == "1":
-            write_to_log(f"Starting ingestion: {docs_path}")
-            ingest_local_documents([docs_path])
-
-        elif choice == "2":
-            question = input("Enter your question: ").strip()
-
-            if not question:
-                write_to_log("Please enter a question.")
-                continue
-
-            write_to_log(f"Question: {question}")
-            answer_user_question(question)
-
-        elif choice == "3":
-            write_to_log("Goodbye!")
+        if choice == "5":
+            print("Bye.")
             break
 
-        else:
-            write_to_log("Invalid option. Choose 1, 2, or 3.")
+        try:
+            if choice == "1":
+                answer_model, embedding_model = choose_models(answer_model, embedding_model)
+            elif choice == "2":
+                run(["build-index", "--embedding-model", embedding_model])
+            elif choice == "3":
+                ask_in_menu(answer_model, embedding_model)
+            elif choice == "4":
+                run([
+                    "examples",
+                    "--answer-model", answer_model,
+                    "--embedding-model", embedding_model,
+                ])
+            else:
+                print("That option does not exist. Type 1, 2, 3, 4 or 5.")
+        except EXPECTED_ERRORS as error:
+            print(f"Error: {error}")
 
 
-def main():
-    clear_log()
-    return run_pipeline(main_process)
+def main(argv: list[str] | None = None) -> int:
+    if argv is None:
+        argv = sys.argv[1:]
+    if argv:
+        return run(argv)
+    main_process()
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
