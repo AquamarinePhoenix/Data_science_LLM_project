@@ -1,45 +1,345 @@
 from __future__ import annotations
+
 import argparse
-from pathlib import Path
-from raglib.config import DEFAULT_TOP_K
-from raglib.pipeline import (
-    answer_user_question,
-    ingest_local_documents,
-    ingest_web_documents,
+import sys
+from collections.abc import Callable
+
+from raglib import config
+from raglib.articles import LawVersion, newest_version, read_all_laws
+from raglib.index import list_versions, load_index
+from raglib.log import RECORDS_LOG_NAME
+from raglib.models import (
+    answer_model_names,
+    check_model_is_installed,
+    embedding_model_names,
 )
+from raglib.ollama_client import list_installed_models
+from raglib.pipeline import (
+    ask_question,
+    build_search_index,
+    load_checked_index,
+    make_run_settings,
+    run_examples,
+    run_retrieval_check,
+)
+from raglib.quotes import cited_articles
 
-def cmd_ingest(args):
-    paths = [Path(p) for p in args.paths]
-    return ingest_local_documents(paths)
+QUIT_WORDS = {"exit", "quit", "q"}
+EXPECTED_ERRORS = (RuntimeError, ValueError, FileNotFoundError)
 
 
-def cmd_ingest_url(args):
-    return ingest_web_documents(args.urls)
+def language_name(code: str) -> str:
+    return "Lithuanian" if code == "lt" else "English"
 
 
-def cmd_ask(args):
-    return answer_user_question(args.question, top_k=args.top_k)
+def group_used_passages_by_article(retrieved: list[dict]) -> dict:
+    """One entry per article, because a long article can have several passages."""
+    sources = {}
+    for item in retrieved:
+        if not item["used_in_prompt"]:
+            continue
+        article = item["article"]
+        if article in sources:
+            sources[article]["passages"] += 1
+        else:
+            source = dict(item)
+            source["passages"] = 1
+            sources[article] = source
+    return sources
 
 
-def run():
-    parser = argparse.ArgumentParser(prog="lt-rag", description="Local bilingual Lithuanian labour-law RAG")
-    sub = parser.add_subparsers(required=True)
+def print_sources(record: dict) -> None:
+    cited = cited_articles(record["answer"])
+    sources = group_used_passages_by_article(record["retrieved"])
 
-    ingest = sub.add_parser("ingest", help="Ingest local files or directories")
-    ingest.add_argument("paths", nargs="+")
-    ingest.set_defaults(func=cmd_ingest)
+    for item in sources.values():
+        passages = ""
+        if item["passages"] > 1:
+            passages = f", {item['passages']} passages"
+        mark = "  <- cited in the answer" if item["article"] in cited else ""
+        print(
+            f"  Article {item['article']} - {item['title']}\n"
+            f"    {item['source_file']}, valid {item['valid_from']} to "
+            f"{item['valid_to'] or '?'} (score {item['score']:.3f}{passages})"
+            f"{mark}"
+        )
 
-    ingest_url = sub.add_parser("ingest-url", help="Ingest one or more HTML web URLs")
-    ingest_url.add_argument("urls", nargs="+")
-    ingest_url.set_defaults(func=cmd_ingest_url)
 
-    ask = sub.add_parser("ask", help="Ask a question against the local index")
-    ask.add_argument("question")
-    ask.add_argument("--top-k", type=int, default=DEFAULT_TOP_K)
-    ask.set_defaults(func=cmd_ask)
+def print_quotes(record: dict) -> None:
+    if not record["quotes"]:
+        print("  no quote found")
+        return
+    for quote in record["quotes"]:
+        status = "verified" if quote["verified"] else "NOT VERIFIED"
+        added = " (added by program)" if quote["added_by_program"] else ""
+        print(f'  [{status}] [{quote["article"]}] "{quote["quote"]}"{added}')
 
-    args = parser.parse_args()
-    return args.func(args)
 
-if __name__ == "__main__":
-    raise SystemExit(run())
+def print_result(record: dict) -> None:
+    """Print one answer, its sources and a few useful details."""
+    version = record["version"]
+    models = record["models"]
+    print()
+    print(f"Question: {record['question']}")
+    print(f"Language: {language_name(record['language'])}")
+    print(f"Models: answer {models['answer']}, embedding {models['embedding']}")
+    print(
+        f"Law version: {version['valid_from']} to {version['valid_to'] or '?'} "
+        f"({version['source_file']})"
+    )
+    print()
+    print("Answer:")
+    print(record["answer"])
+    print()
+    print("Articles used:")
+    print_sources(record)
+    print()
+    print("Quote check:")
+    print_quotes(record)
+    print()
+    print(record["notice"])
+    print(
+        f"Time: {record['elapsed_seconds']} s, "
+        f"tokens: prompt {record['tokens']['prompt']}, "
+        f"answer {record['tokens']['answer']}"
+    )
+
+
+def make_settings_from_arguments(args: argparse.Namespace, needs_answer_model: bool) -> dict:
+    """Turn the flags into run settings and refuse models that are not installed."""
+    run_settings = make_run_settings(
+        answer_model=args.answer_model,
+        embedding_model=args.embedding_model,
+        valid_from=args.valid_from,
+        use_word_list=args.word_list,
+        use_keyword_bonus=args.keyword_bonus,
+    )
+    installed = list_installed_models()
+    check_model_is_installed(
+        run_settings["embedding_model"], embedding_model_names(installed), "embedding"
+    )
+    if needs_answer_model:
+        check_model_is_installed(
+            run_settings["answer_model"], answer_model_names(installed), "answer"
+        )
+    return run_settings
+
+
+def command_build_index(args: argparse.Namespace) -> None:
+    run_settings = make_settings_from_arguments(args, needs_answer_model=False)
+    build_search_index(run_settings["embedding_model"])
+
+
+def print_index_versions(embedding_model: str, metadata: dict) -> None:
+    print(f"Law versions in the index for {embedding_model}:")
+    for version in list_versions(metadata):
+        mark = "  <- newest" if version["valid_from"] == metadata["newest_version"] else ""
+        print(
+            f"  {version['valid_from']} to {version['valid_to'] or '?'}  "
+            f"{version['name']}  ({version['article_count']} articles){mark}"
+        )
+
+
+def print_docs_versions(embedding_model: str, laws: list[LawVersion]) -> None:
+    newest = newest_version(laws)
+    print(f"There is no index for {embedding_model} yet. Law versions in docs/:")
+    for law in sorted(laws, key=lambda law: law.valid_from):
+        mark = "  <- newest" if law.valid_from == newest.valid_from else ""
+        print(
+            f"  {law.valid_from} to {law.valid_to or '?'}  "
+            f"{law.path.name}  ({len(law.articles)} articles){mark}"
+        )
+
+
+def command_versions(args: argparse.Namespace) -> None:
+    # Reading the saved index needs no Ollama, so the model is not checked here.
+    embedding_model = make_run_settings(embedding_model=args.embedding_model)["embedding_model"]
+    try:
+        metadata, _ = load_index(embedding_model)
+    except FileNotFoundError:
+        print_docs_versions(embedding_model, read_all_laws(config.DOCS_DIR))
+        return
+    print_index_versions(embedding_model, metadata)
+
+
+def command_models(args: argparse.Namespace) -> None:
+    installed = list_installed_models()
+    print("Models that can answer:")
+    for name in answer_model_names(installed):
+        print(f"  {name}")
+    print("Models that can embed:")
+    for name in embedding_model_names(installed):
+        print(f"  {name}")
+
+
+def command_ask(args: argparse.Namespace) -> None:
+    question = args.question
+    if not question:
+        question = input("Question: ").strip()
+    if not question:
+        raise ValueError("Please provide a question.")
+
+    run_settings = make_settings_from_arguments(args, needs_answer_model=True)
+    metadata, embeddings = load_checked_index(run_settings["embedding_model"])
+    record = ask_question(question, run_settings, metadata, embeddings, mode="ask")
+    print_result(record)
+
+
+def command_chat(args: argparse.Namespace) -> None:
+    run_settings = make_settings_from_arguments(args, needs_answer_model=True)
+    metadata, embeddings = load_checked_index(run_settings["embedding_model"])
+    print("Ask questions one by one. Type 'exit' to stop.")
+
+    while True:
+        try:
+            question = input("\nQuestion: ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            break
+
+        if not question:
+            continue
+        if question.lower() in QUIT_WORDS:
+            break
+
+        try:
+            record = ask_question(question, run_settings, metadata, embeddings, mode="chat")
+            print_result(record)
+        except Exception as error:  # keep the session alive
+            print(f"Error: {error}")
+
+
+def command_examples(args: argparse.Namespace) -> None:
+    run_settings = make_settings_from_arguments(args, needs_answer_model=True)
+    run_examples(run_settings)
+    print(f"Each answer is also added to {config.LOGS_DIR / RECORDS_LOG_NAME}")
+
+
+def command_retrieve(args: argparse.Namespace) -> None:
+    run_settings = make_settings_from_arguments(args, needs_answer_model=False)
+    run_retrieval_check(run_settings)
+
+
+def add_embedding_model_argument(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--embedding-model",
+        help=f"embedding model to search with (default: {config.EMBEDDING_MODEL})",
+    )
+
+
+def add_answer_model_argument(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--answer-model",
+        help=f"model that writes the answer (default: {config.ANSWER_MODEL})",
+    )
+
+
+def add_version_argument(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--valid-from",
+        help="use an older version, for example 2026-06-07 (default: newest)",
+    )
+
+
+def add_search_arguments(parser: argparse.ArgumentParser) -> None:
+    add_version_argument(parser)
+    parser.add_argument(
+        "--word-list",
+        action="store_true",
+        default=None,
+        help="add Lithuanian keywords for English terms (off by default)",
+    )
+    parser.add_argument(
+        "--keyword-bonus",
+        action="store_true",
+        default=None,
+        help="add a word-overlap bonus (off by default)",
+    )
+
+
+def set_command_defaults(
+    parser: argparse.ArgumentParser,
+    function: Callable[[argparse.Namespace], None],
+) -> None:
+    """Every command has every setting (None = flag not given), so nothing has to guess."""
+    parser.set_defaults(
+        function=function,
+        answer_model=None,
+        embedding_model=None,
+        valid_from=None,
+        word_list=None,
+        keyword_bonus=None,
+    )
+
+
+def add_command(
+    subparsers,
+    name: str,
+    help_text: str,
+    function: Callable[[argparse.Namespace], None],
+    answer_model: bool = False,
+    search_flags: bool = False,
+    embedding_model: bool = True,
+    question: bool = False,
+) -> argparse.ArgumentParser:
+    """Add one command with the arguments it needs."""
+    parser = subparsers.add_parser(name, help=help_text)
+    if question:
+        parser.add_argument("question", nargs="?", help="the question (English or Lithuanian)")
+    if answer_model:
+        add_answer_model_argument(parser)
+    if embedding_model:
+        add_embedding_model_argument(parser)
+    if search_flags:
+        add_search_arguments(parser)
+    set_command_defaults(parser, function)
+    return parser
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description="Ask questions about the Lithuanian Labour Code (local RAG)."
+    )
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    add_command(
+        subparsers, "build-index", "read docs/ and build the search index",
+        command_build_index,
+    )
+    add_command(
+        subparsers, "versions", "show which law versions are available",
+        command_versions,
+    )
+    add_command(
+        subparsers, "models", "list the installed Ollama models",
+        command_models, embedding_model=False,
+    )
+    add_command(
+        subparsers, "ask", "ask one question",
+        command_ask, answer_model=True, search_flags=True, question=True,
+    )
+    add_command(
+        subparsers, "chat", "ask several questions in a row",
+        command_chat, answer_model=True, search_flags=True,
+    )
+    add_command(
+        subparsers, "examples", "run the example questions and save the results",
+        command_examples, answer_model=True, search_flags=True,
+    )
+    add_command(
+        subparsers, "retrieve", "test retrieval only, without the answer model",
+        command_retrieve, search_flags=True,
+    )
+    return parser
+
+
+def run(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+
+    try:
+        args.function(args)
+    except EXPECTED_ERRORS as error:
+        print(f"Error: {error}", file=sys.stderr)
+        return 1
+    return 0
