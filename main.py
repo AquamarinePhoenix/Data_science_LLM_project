@@ -1,11 +1,25 @@
 from __future__ import annotations
 
 import sys
+import subprocess
+from pathlib import Path
 
 from raglib import config
 from raglib.command import EXPECTED_ERRORS, run
 from raglib.models import answer_model_names, choose_from_list, embedding_model_names
 from raglib.ollama_client import list_installed_models
+
+
+def install_requirements() -> None:
+    requirements_file = Path(__file__).with_name("requirements.txt")
+    subprocess.check_call([
+        sys.executable,
+        "-m",
+        "pip",
+        "install",
+        "-r",
+        str(requirements_file),
+    ])
 
 
 def show_menu(answer_model: str, embedding_model: str) -> None:
@@ -39,6 +53,7 @@ def ask_in_menu(answer_model: str, embedding_model: str) -> None:
 
 
 def main_process() -> None:
+    install_requirements()
     """The menu runs the same commands as the command line, so both behave the same."""
     answer_model = config.ANSWER_MODEL
     embedding_model = config.EMBEDDING_MODEL
