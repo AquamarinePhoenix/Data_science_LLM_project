@@ -59,8 +59,13 @@ pip install -e ".[dev]"
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
 pip install -e ".[dev]"
 ```
+
+When started with `python main.py`, the program also installs the runtime
+dependencies from `requirements.txt` before opening the menu or running a
+command.
 
 **Models (both systems)**
 
