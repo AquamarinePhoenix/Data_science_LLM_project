@@ -56,6 +56,29 @@ def test_main_with_arguments_hands_them_to_command_run(monkeypatch):
     assert seen == [["models"]]
 
 
+def test_main_stops_when_a_required_model_is_missing(monkeypatch, capsys):
+    monkeypatch.setattr(
+        main_module,
+        "list_installed_models",
+        lambda: [{"name": "gemma4:12b", "capabilities": ["completion"]}],
+    )
+    assert main_module.main(["models"]) == 1
+    assert "qwen3-embedding:0.6b" in capsys.readouterr().err
+
+
+def test_main_stops_when_a_required_model_has_the_wrong_capability(monkeypatch, capsys):
+    monkeypatch.setattr(
+        main_module,
+        "list_installed_models",
+        lambda: [
+            {"name": "gemma4:12b", "capabilities": ["embedding"]},
+            {"name": "qwen3-embedding:0.6b", "capabilities": ["embedding"]},
+        ],
+    )
+    assert main_module.main(["models"]) == 1
+    assert "gemma4:12b" in capsys.readouterr().err
+
+
 def test_show_menu_prints_current_models_and_options(capsys):
     main_module.show_menu("llama3:8b", "bge-m3")
     out = capsys.readouterr().out.lower()

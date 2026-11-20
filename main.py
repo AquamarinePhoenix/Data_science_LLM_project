@@ -6,8 +6,28 @@ from pathlib import Path
 
 from raglib import config
 from raglib.command import EXPECTED_ERRORS, run
-from raglib.models import answer_model_names, choose_from_list, embedding_model_names
+from raglib.models import (
+    answer_model_names,
+    check_model_is_installed,
+    choose_from_list,
+    embedding_model_names,
+)
 from raglib.ollama_client import list_installed_models
+
+
+def check_required_models() -> None:
+    """Verify that Ollama is reachable and the configured models are usable."""
+    installed = list_installed_models()
+    check_model_is_installed(
+        config.EMBEDDING_MODEL,
+        embedding_model_names(installed),
+        "embedding",
+    )
+    check_model_is_installed(
+        config.ANSWER_MODEL,
+        answer_model_names(installed),
+        "answer",
+    )
 
 
 def install_requirements() -> None:
@@ -88,6 +108,11 @@ def main_process() -> None:
 def main(argv: list[str] | None = None) -> int:
     if argv is None:
         argv = sys.argv[1:]
+    try:
+        check_required_models()
+    except EXPECTED_ERRORS as error:
+        print(f"Error: {error}", file=sys.stderr)
+        return 1
     if argv:
         return run(argv)
     main_process()
