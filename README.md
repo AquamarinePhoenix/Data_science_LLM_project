@@ -69,12 +69,23 @@ command.
 
 **Models (both systems)**
 
+The application requires these two Ollama models by default:
+
+- `gemma4:12b` - writes the answers and must support completion.
+- `qwen3-embedding:0.6b` - creates the search embeddings and must support embedding.
+
 ```bash
 ollama pull gemma4:12b
 ollama pull qwen3-embedding:0.6b
 ```
 
 To compare other models, pull them too, for example `ollama pull qwen3:4b` for the answer model or `ollama pull bge-m3` for the embedding model. Check what is installed with `ollama list`.
+
+At startup, the program checks that Ollama is reachable at `OLLAMA_URL` and
+that the configured answer and embedding models are installed with the required
+capabilities. If a check fails, it prints the corresponding `ollama pull`
+command and exits before opening the menu or running a command. The configured
+model names can be changed with `ANSWER_MODEL` and `EMBEDDING_MODEL`.
 
 ## Usage
 
