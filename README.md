@@ -294,3 +294,4 @@ Data_science_LLM_project/
 - The model can answer a related but different topic when the right article is not retrieved. We check retrieval and answer quality separately.
 - Only hit@5 per language exists. Precision, Recall and MRR (issue #20) are not done yet.
 - The 19 questions are development questions. The 30-50 question test set must be new and must not be used for tuning.
+
