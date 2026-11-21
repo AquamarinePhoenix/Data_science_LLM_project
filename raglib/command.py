@@ -7,7 +7,14 @@ from collections.abc import Callable
 from raglib import config
 from raglib.articles import LawVersion, newest_version, read_all_laws
 from raglib.index import list_versions, load_index
-from raglib.log import RECORDS_LOG_NAME
+from raglib.keyword_mapping import (
+    append_keyword_mappings,
+    append_keyword_mapping,
+    deduplicate_keyword_mapping_file,
+    extract_keyword_mappings,
+    extract_keyword_mappings_parallel,
+)
+from raglib.log import RECORDS_LOG_NAME, create_run_id, write_to_log
 from raglib.models import (
     answer_model_names,
     check_model_is_installed,
@@ -21,6 +28,7 @@ from raglib.pipeline import (
     make_run_settings,
     run_examples,
     run_retrieval_check,
+    ensure_document_index,
 )
 from raglib.quotes import cited_articles
 
@@ -120,6 +128,7 @@ def make_settings_from_arguments(args: argparse.Namespace, needs_answer_model: b
         valid_from=args.valid_from,
         use_word_list=args.word_list,
         use_keyword_bonus=args.keyword_bonus,
+        document_language=getattr(args, "document_language", None),
     )
     installed = list_installed_models()
     check_model_is_installed(
@@ -134,7 +143,10 @@ def make_settings_from_arguments(args: argparse.Namespace, needs_answer_model: b
 
 def command_build_index(args: argparse.Namespace) -> None:
     run_settings = make_settings_from_arguments(args, needs_answer_model=False)
-    build_search_index(run_settings["embedding_model"])
+    build_search_index(
+        run_settings["embedding_model"],
+        run_settings["document_language"],
+    )
 
 
 def print_index_versions(embedding_model: str, metadata: dict) -> None:
@@ -160,11 +172,21 @@ def print_docs_versions(embedding_model: str, laws: list[LawVersion]) -> None:
 
 def command_versions(args: argparse.Namespace) -> None:
     # Reading the saved index needs no Ollama, so the model is not checked here.
-    embedding_model = make_run_settings(embedding_model=args.embedding_model)["embedding_model"]
+    run_settings = make_run_settings(
+        embedding_model=args.embedding_model,
+        document_language=getattr(args, "document_language", None),
+    )
+    embedding_model = run_settings["embedding_model"]
     try:
-        metadata, _ = load_index(embedding_model)
+        metadata, _ = load_index(
+            embedding_model,
+            document_language=run_settings["document_language"],
+        )
     except FileNotFoundError:
-        print_docs_versions(embedding_model, read_all_laws(config.DOCS_DIR))
+        print_docs_versions(
+            embedding_model,
+            read_all_laws(config.DOCS_DIR, run_settings["document_language"]),
+        )
         return
     print_index_versions(embedding_model, metadata)
 
@@ -187,14 +209,20 @@ def command_ask(args: argparse.Namespace) -> None:
         raise ValueError("Please provide a question.")
 
     run_settings = make_settings_from_arguments(args, needs_answer_model=True)
-    metadata, embeddings = load_checked_index(run_settings["embedding_model"])
+    metadata, embeddings = ensure_document_index(
+        run_settings["embedding_model"],
+        run_settings["document_language"],
+    )
     record = ask_question(question, run_settings, metadata, embeddings, mode="ask")
     print_result(record)
 
 
 def command_chat(args: argparse.Namespace) -> None:
     run_settings = make_settings_from_arguments(args, needs_answer_model=True)
-    metadata, embeddings = load_checked_index(run_settings["embedding_model"])
+    metadata, embeddings = ensure_document_index(
+        run_settings["embedding_model"],
+        run_settings["document_language"],
+    )
     print("Ask questions one by one. Type 'exit' to stop.")
 
     while True:
@@ -227,6 +255,143 @@ def command_retrieve(args: argparse.Namespace) -> None:
     run_retrieval_check(run_settings)
 
 
+def command_keyword_mapping(args: argparse.Namespace) -> None:
+    """Use the answer model to extract legal mappings, then append them."""
+    run_id = create_run_id()
+    text = args.mapping_text
+    if not text:
+        text = input("Text to analyze for keyword mappings: ").strip()
+    if not text:
+        raise ValueError("Please provide text to analyze.")
+
+    run_settings = make_run_settings(answer_model=args.answer_model)
+    installed = list_installed_models()
+    check_model_is_installed(
+        run_settings["answer_model"],
+        answer_model_names(installed),
+        "answer",
+    )
+    mappings = extract_keyword_mappings(text, run_settings["answer_model"])
+    if not mappings:
+        removed = deduplicate_keyword_mapping_file()
+        for duplicate in removed:
+            write_to_log(
+                "Deduplicated keyword mapping: removed duplicate "
+                f'for original_query "{duplicate.get("original_query", "")}".',
+                run_id,
+            )
+        print("No keyword mappings were found.")
+        return
+
+    added_count = 0
+    for mapping in mappings:
+        if append_keyword_mapping(
+            mapping["original_query"],
+            mapping["translated_query"],
+            mapping["keyword_mapped_en"],
+            mapping["keyword_mapped_lt"],
+        ):
+            added_count += 1
+            print(
+                f'Added keyword mapping: '
+                f'"{mapping["original_query"]}" -> '
+                f'EN: "{mapping["keyword_mapped_en"]}", '
+                f'LT: "{mapping["keyword_mapped_lt"]}".'
+            )
+    removed = deduplicate_keyword_mapping_file()
+    for duplicate in removed:
+        write_to_log(
+            "Deduplicated keyword mapping: removed duplicate "
+            f'for original_query "{duplicate.get("original_query", "")}".',
+            run_id,
+        )
+    if not added_count:
+        print("No new keyword mappings; all extracted mappings already exist.")
+
+
+def batch_mapping_progress(status: str, worker_id: int, input_index: int, input_count: int) -> None:
+    """Print live status for each model worker."""
+    if status == "started":
+        print(
+            f"Worker {worker_id} is processing Input {input_index} "
+            f"({input_index}/{input_count})."
+        )
+    elif status == "finished":
+        print(f"Worker {worker_id} finished Input {input_index}.")
+    else:
+        print(f"Worker {worker_id} failed Input {input_index}.")
+
+
+def command_keyword_mapping_batch(args: argparse.Namespace) -> None:
+    """Extract mappings from multiple inputs with up to four model workers."""
+    run_id = create_run_id()
+    texts = list(args.mapping_texts or [])
+    if args.count is not None:
+        if args.count < 1:
+            raise ValueError("The number of keyword inputs must be at least 1.")
+        if len(texts) != args.count:
+            raise ValueError(
+                f"Provide exactly {args.count} mapping inputs."
+            )
+    if not texts:
+        count_text = input("How many keyword inputs: ").strip()
+        try:
+            count = int(count_text)
+        except ValueError as error:
+            raise ValueError("Please enter a whole number.") from error
+        if count < 1:
+            raise ValueError("The number of keyword inputs must be at least 1.")
+        texts = []
+        for index in range(1, count + 1):
+            text = input(f"Input {index}: ").strip()
+            if not text:
+                raise ValueError(f"Input {index} cannot be empty.")
+            texts.append(text)
+
+    run_settings = make_run_settings(answer_model=args.answer_model)
+    installed = list_installed_models()
+    check_model_is_installed(
+        run_settings["answer_model"],
+        answer_model_names(installed),
+        "answer",
+    )
+
+    mappings = extract_keyword_mappings_parallel(
+        texts,
+        run_settings["answer_model"],
+        max_workers=4,
+        progress=batch_mapping_progress,
+    )
+    if not mappings:
+        removed = deduplicate_keyword_mapping_file()
+        for duplicate in removed:
+            write_to_log(
+                "Deduplicated keyword mapping: removed duplicate "
+                f'for original_query "{duplicate.get("original_query", "")}".',
+                run_id,
+            )
+        print("No keyword mappings were found.")
+        return
+
+    added = append_keyword_mappings(mappings)
+    removed = deduplicate_keyword_mapping_file()
+    for duplicate in removed:
+        write_to_log(
+            "Deduplicated keyword mapping: removed duplicate "
+            f'for original_query "{duplicate.get("original_query", "")}".',
+            run_id,
+        )
+    for mapping in added:
+        print(
+            f'Added keyword mapping: '
+            f'"{mapping["original_query"]}" -> '
+            f'EN: "{mapping["keyword_mapped_en"]}", '
+            f'LT: "{mapping["keyword_mapped_lt"]}".'
+        )
+    if not added:
+        print("No new keyword mappings; all extracted mappings already exist.")
+
+
 def add_embedding_model_argument(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--embedding-model",
@@ -238,6 +403,15 @@ def add_answer_model_argument(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--answer-model",
         help=f"model that writes the answer (default: {config.ANSWER_MODEL})",
+    )
+
+
+def add_document_language_argument(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--document-language",
+        choices=["lt", "en"],
+        default=None,
+        help="document language to use: lt or en (default: lt)",
     )
 
 
@@ -276,6 +450,7 @@ def set_command_defaults(
         valid_from=None,
         word_list=None,
         keyword_bonus=None,
+        document_language=None,
     )
 
 
@@ -299,6 +474,7 @@ def add_command(
         add_embedding_model_argument(parser)
     if search_flags:
         add_search_arguments(parser)
+    add_document_language_argument(parser)
     set_command_defaults(parser, function)
     return parser
 
@@ -337,6 +513,32 @@ def build_parser() -> argparse.ArgumentParser:
         subparsers, "retrieve", "test retrieval only, without the answer model",
         command_retrieve, search_flags=True,
     )
+    mapping_parser = subparsers.add_parser(
+        "keyword-mapping",
+        help="use the answer model to extract and append keyword-to-legal-term mappings",
+    )
+    mapping_parser.add_argument("mapping_text", nargs="?", help="text to analyze")
+    add_answer_model_argument(mapping_parser)
+    set_command_defaults(
+        mapping_parser,
+        command_keyword_mapping,
+    )
+    batch_parser = subparsers.add_parser(
+        "keyword-mappings",
+        help="extract and append mappings from multiple texts in parallel",
+    )
+    batch_parser.add_argument(
+        "mapping_texts",
+        nargs="*",
+        help="texts to analyze; use --count to specify how many",
+    )
+    batch_parser.add_argument(
+        "--count",
+        type=int,
+        help="number of mapping texts supplied",
+    )
+    add_answer_model_argument(batch_parser)
+    set_command_defaults(batch_parser, command_keyword_mapping_batch)
     return parser
 
 

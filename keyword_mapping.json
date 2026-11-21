@@ -1,0 +1,170 @@
+[
+  {
+    "original_query": "kitų darbuotojų",
+    "translated_query": "other employees",
+    "keyword_mapped_en": "colleagues",
+    "keyword_mapped_lt": "kolėgos"
+  },
+  {
+    "original_query": "seksualiai priekabiaujama",
+    "translated_query": "sexually harassed",
+    "keyword_mapped_en": "sexual harassment",
+    "keyword_mapped_lt": "seksualinis persekiojimas"
+  },
+  {
+    "original_query": "darbuotojams",
+    "translated_query": "employees",
+    "keyword_mapped_en": "employee",
+    "keyword_mapped_lt": "darbuotojas"
+  },
+  {
+    "original_query": "per metus",
+    "translated_query": "per year",
+    "keyword_mapped_en": "annual limit",
+    "keyword_mapped_lt": "metinė riba"
+  },
+  {
+    "original_query": "per savaitę",
+    "translated_query": "per week",
+    "keyword_mapped_en": "weekly limit",
+    "keyword_mapped_lt": "savaitinė riba"
+  },
+  {
+    "original_query": "maksimali viršvalandžių trukmė",
+    "translated_query": "maximum overtime duration",
+    "keyword_mapped_en": "maximum overtime limit",
+    "keyword_mapped_lt": "maksimali viršvalandžių trukmė"
+  },
+  {
+    "original_query": "neatidėliotinomis (gyvybinėmis) paslaugomis",
+    "translated_query": "urgent (vital) services",
+    "keyword_mapped_en": "essential services",
+    "keyword_mapped_lt": "būtinos paslaugos"
+  },
+  {
+    "original_query": "Darbo kodekse",
+    "translated_query": "Labour Code",
+    "keyword_mapped_en": "Labour Code",
+    "keyword_mapped_lt": "Darbo kodeksas"
+  },
+  {
+    "original_query": "fired",
+    "translated_query": "fired",
+    "keyword_mapped_en": "termination of employment",
+    "keyword_mapped_lt": "darbo sutarties nutraukimas"
+  },
+  {
+    "original_query": "no longer available",
+    "translated_query": "no longer available",
+    "keyword_mapped_en": "discontinuation",
+    "keyword_mapped_lt": "nutraukimas"
+  },
+  {
+    "original_query": "bendrasis ieškinio senaties terminas",
+    "translated_query": "general limitation period",
+    "keyword_mapped_en": "general limitation period",
+    "keyword_mapped_lt": "bendrasis ieškinio senaties terminas"
+  },
+  {
+    "original_query": "Darbo kodekso reglamentuojiamiems santykiams",
+    "translated_query": "relations regulated by the Labour Code",
+    "keyword_mapped_en": "labour law relations",
+    "keyword_mapped_lt": "darbo teisės santykiai"
+  },
+  {
+    "original_query": "darbinį teisnumą ir veiksnumą",
+    "translated_query": "labour legal capacity and capacity to act",
+    "keyword_mapped_en": "legal capacity and capacity to act",
+    "keyword_mapped_lt": "teisnumas ir veiksnumas"
+  },
+  {
+    "original_query": "darbdavys",
+    "translated_query": "employer",
+    "keyword_mapped_en": "employer",
+    "keyword_mapped_lt": "darbdavys"
+  },
+  {
+    "original_query": "Valstybinio socialinio draudimo fondo administravimo įstaiga",
+    "translated_query": "State Social Insurance Fund administration institution",
+    "keyword_mapped_en": "social insurance authority",
+    "keyword_mapped_lt": "socialinio draudimo fondas"
+  },
+  {
+    "original_query": "darbuotojo priėmimas į darbą",
+    "translated_query": "employee hiring",
+    "keyword_mapped_en": "commencement of employment",
+    "keyword_mapped_lt": "darbo pradžia"
+  },
+  {
+    "original_query": "juridinio asmens vienasmenis valdymo organas",
+    "translated_query": "single governing body of a legal entity",
+    "keyword_mapped_en": "sole governing body",
+    "keyword_mapped_lt": "vienasmenis valdymo organas"
+  },
+  {
+    "original_query": "nakties laikas",
+    "translated_query": "night time",
+    "keyword_mapped_en": "night work",
+    "keyword_mapped_lt": "naktinis darbas"
+  },
+  {
+    "original_query": "minimali kasmetinių atostogų trukmė",
+    "translated_query": "minimum annual leave duration",
+    "keyword_mapped_en": "minimum annual leave",
+    "keyword_mapped_lt": "minimali kasmetinių atostogų trukmė"
+  },
+  {
+    "original_query": "darbuotojui",
+    "translated_query": "employee",
+    "keyword_mapped_en": "employee",
+    "keyword_mapped_lt": "darbuotojas"
+  },
+  {
+    "original_query": "tėvystės atostogos",
+    "translated_query": "paternity leave",
+    "keyword_mapped_en": "paternity leave",
+    "keyword_mapped_lt": "tėvystės atostogos"
+  },
+  {
+    "original_query": "skaidyti",
+    "translated_query": "split",
+    "keyword_mapped_en": "splitting annual leave",
+    "keyword_mapped_lt": "kasmetinių atostogų skaidymas"
+  },
+  {
+    "original_query": "panaudoti",
+    "translated_query": "use",
+    "keyword_mapped_en": "use of annual leave",
+    "keyword_mapped_lt": "kasmetinių atostogų naudojimas"
+  },
+  {
+    "original_query": "nėštumo ir gimdymo atostogų trukmė",
+    "translated_query": "duration of maternity and childbirth leave",
+    "keyword_mapped_en": "maternity leave duration",
+    "keyword_mapped_lt": "nėštumo ir gimdymo atostogų trukmė"
+  },
+  {
+    "original_query": "komplikuoto gimdymo atvejį",
+    "translated_query": "case of complicated childbirth",
+    "keyword_mapped_en": "complicated childbirth",
+    "keyword_mapped_lt": "komplikuotas gimimas"
+  },
+  {
+    "original_query": "mokymosi atostogų",
+    "translated_query": "study leave",
+    "keyword_mapped_en": "study leave",
+    "keyword_mapped_lt": "mokymosi atostogos"
+  },
+  {
+    "original_query": "magistro baigiamajam darbui baigti ir ginti",
+    "translated_query": "to complete and defend a master's thesis",
+    "keyword_mapped_en": "academic leave for thesis defense",
+    "keyword_mapped_lt": "atostogos magistro darbo baigimui ir gynimui"
+  },
+  {
+    "original_query": "darbo sutarčių rūšis",
+    "translated_query": "types of employment contracts",
+    "keyword_mapped_en": "types of employment contracts",
+    "keyword_mapped_lt": "darbo sutarčių rūšys"
+  }
+]

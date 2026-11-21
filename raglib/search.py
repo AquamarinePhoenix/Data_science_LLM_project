@@ -8,6 +8,7 @@ import unicodedata
 import numpy as np
 
 from raglib import config
+from raglib.keyword_mapping import mapped_terms_for_query
 from raglib.ollama_client import embed_question
 
 MIN_STEM_WORD_LENGTH = 4
@@ -41,14 +42,16 @@ def lithuanian_keywords(question: str) -> str:
 
 
 def query_variants(question: str, use_word_list: bool = False) -> list[str]:
-    """The question itself, plus a Lithuanian version when the word list is on."""
+    """The question plus configured keyword and optional English-term expansions."""
     variants = [question]
-    if not use_word_list:
-        return variants
+    for mapped_term in mapped_terms_for_query(question):
+        if mapped_term.casefold() not in question.casefold():
+            variants.append(mapped_term)
 
-    expanded = lithuanian_keywords(question)
-    if expanded and expanded.lower() not in question.lower():
-        variants.append(expanded)
+    if use_word_list:
+        expanded = lithuanian_keywords(question)
+        if expanded and expanded.lower() not in question.lower():
+            variants.append(expanded)
     return variants
 
 

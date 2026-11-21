@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+
 import numpy as np
 import pytest
 
@@ -45,7 +47,13 @@ def calls(monkeypatch):
     monkeypatch.setattr(command, "list_installed_models", lambda: INSTALLED)
     monkeypatch.setattr(command, "ask_question", fake_ask)
     monkeypatch.setattr(command, "load_checked_index", lambda model: ({}, np.zeros((1, 2))))
-    monkeypatch.setattr(command, "build_search_index", lambda model: seen["build"].append(model) or {})
+    monkeypatch.setattr(command, "ensure_document_index", lambda model, language="lt": ({}, np.zeros((1, 2))))
+    monkeypatch.setattr(
+        command,
+        "build_search_index",
+        lambda model, document_language="lt":
+            seen["build"].append(model) or {},
+    )
     return seen
 
 
@@ -104,6 +112,7 @@ def test_every_command_has_the_flags_the_settings_need():
     parser = command.build_parser()
     commands = [
         ["build-index"], ["versions"], ["models"], ["ask", "q"], ["chat"], ["examples"], ["retrieve"],
+        ["keyword-mapping", "I was fired"],
     ]
     for argv in commands:
         args = parser.parse_args(argv)
@@ -116,10 +125,10 @@ def test_expected_errors_are_defined_once_in_command():
 
 
 def test_an_expected_error_gives_exit_code_1_and_a_message(calls, monkeypatch, capsys):
-    def broken(model):
+    def broken(model, language="lt"):
         raise RuntimeError("The search index is out of date")
 
-    monkeypatch.setattr(command, "load_checked_index", broken)
+    monkeypatch.setattr(command, "ensure_document_index", broken)
     assert run(["ask", "question"]) == 1
     assert "The search index is out of date" in capsys.readouterr().err
 
@@ -134,6 +143,81 @@ def test_models_command_prints_installed_answer_and_embedding_models(calls, caps
 def test_build_index_builds_for_the_chosen_embedding_model(calls):
     run(["build-index", "--embedding-model", "bge-m3"])
     assert calls["build"] == ["bge-m3:latest"]
+
+
+def test_keyword_mapping_command_extracts_with_answer_model(tmp_path, monkeypatch, capsys):
+    mapping_file = tmp_path / "keyword_mapping.json"
+    monkeypatch.setattr(config, "KEYWORD_MAPPING_FILE", mapping_file)
+    monkeypatch.setattr(command, "list_installed_models", lambda: INSTALLED)
+    seen = []
+    monkeypatch.setattr(
+        command,
+        "extract_keyword_mappings",
+        lambda text, model: seen.append((text, model)) or [
+            {
+                "original_query": "fired",
+                "translated_query": "fired",
+                "keyword_mapped_en": "termination of employment",
+                "keyword_mapped_lt": "darbo sutarties nutraukimas",
+            }
+        ],
+    )
+
+    assert run([
+        "keyword-mapping",
+        "I was fired",
+        "--answer-model",
+        "gemma4:12b",
+    ]) == 0
+    assert seen == [("I was fired", "gemma4:12b")]
+    assert "Added keyword mapping" in capsys.readouterr().out
+    assert json.loads(mapping_file.read_text(encoding="utf-8")) == [
+        {
+            "original_query": "fired",
+            "translated_query": "fired",
+            "keyword_mapped_en": "termination of employment",
+            "keyword_mapped_lt": "darbo sutarties nutraukimas",
+        }
+    ]
+
+
+def test_batch_mapping_progress_names_worker_and_input(capsys):
+    command.batch_mapping_progress("started", 2, 3, 5)
+    out = capsys.readouterr().out
+    assert "Worker 2" in out
+    assert "Input 3" in out
+
+
+def test_batch_keyword_mapping_command_runs_parallel_and_appends(tmp_path, monkeypatch, capsys):
+    mapping_file = tmp_path / "keyword_mapping.json"
+    monkeypatch.setattr(config, "KEYWORD_MAPPING_FILE", mapping_file)
+    monkeypatch.setattr(command, "list_installed_models", lambda: INSTALLED)
+    seen = []
+
+    def fake_parallel(texts, model, max_workers, progress=None):
+        seen.append((texts, model, max_workers))
+        return [
+            {"original_query": "fired", "translated_query": "fired", "keyword_mapped_en": "termination", "keyword_mapped_lt": "nutraukimas"},
+            {"original_query": "quit", "translated_query": "quit", "keyword_mapped_en": "resignation", "keyword_mapped_lt": "atsistatydinimas"},
+        ]
+
+    monkeypatch.setattr(command, "extract_keyword_mappings_parallel", fake_parallel)
+
+    assert run([
+        "keyword-mappings",
+        "I was fired",
+        "I quit",
+        "--count",
+        "2",
+        "--answer-model",
+        "gemma4:12b",
+    ]) == 0
+
+    assert seen == [
+        (["I was fired", "I quit"], "gemma4:12b", 4)
+    ]
+    assert "Added keyword mapping" in capsys.readouterr().out
+    assert len(json.loads(mapping_file.read_text(encoding="utf-8"))) == 2
 
 
 def test_print_result_shows_models_answer_sources_and_quote_statuses(capsys):

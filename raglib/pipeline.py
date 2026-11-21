@@ -21,6 +21,12 @@ from raglib.articles import LawVersion, newest_version, read_all_laws
 from raglib.chunking import make_chunks_for_laws
 from raglib.index import build_index_command, find_index_problems, load_index, save_index
 from raglib.log import append_record, create_run_id, save_results, timestamp_now, write_to_log
+from raglib.keyword_mapping import (
+    adjust_query_for_legal_terms,
+    append_keyword_mappings,
+    deduplicate_keyword_mapping_file,
+    extract_keyword_mappings,
+)
 from raglib.models import full_model_name
 from raglib.ollama_client import embed_texts, uses_instruction
 from raglib.quotes import check_quotes
@@ -52,6 +58,7 @@ def make_run_settings(
     valid_from: str | None = None,
     use_word_list: bool | None = None,
     use_keyword_bonus: bool | None = None,
+    document_language: str | None = None,
 ) -> dict:
     """Fill every missing choice from config. The steps never read models from config."""
     if answer_model is None:
@@ -64,6 +71,10 @@ def make_run_settings(
         use_word_list = config.USE_WORD_LIST
     if use_keyword_bonus is None:
         use_keyword_bonus = config.USE_KEYWORD_BONUS
+    if document_language is None:
+        document_language = config.DOCUMENT_LANGUAGE
+    if document_language not in {"lt", "en"}:
+        raise ValueError("document_language must be 'lt' or 'en'.")
 
     return {
         "answer_model": full_model_name(answer_model),
@@ -71,18 +82,61 @@ def make_run_settings(
         "valid_from": valid_from,
         "use_word_list": use_word_list,
         "use_keyword_bonus": use_keyword_bonus,
+        "document_language": document_language,
     }
 
 
-def load_checked_index(embedding_model: str) -> tuple[dict, np.ndarray]:
-    metadata, embeddings = load_index(embedding_model)
-    problems = find_index_problems(metadata)
+def load_checked_index(
+    embedding_model: str,
+    document_language: str = "lt",
+) -> tuple[dict, np.ndarray]:
+    if document_language == "lt":
+        metadata, embeddings = load_index(embedding_model)
+        problems = find_index_problems(metadata)
+    else:
+        metadata, embeddings = load_index(
+            embedding_model,
+            document_language=document_language,
+        )
+        problems = find_index_problems(
+            metadata,
+            document_language=document_language,
+        )
     if problems:
         details = "\n  - ".join(problems)
         raise RuntimeError(
             f"The search index is out of date:\n  - {details}\n"
             f"Rebuild it with: {build_index_command(embedding_model)}"
         )
+    return metadata, embeddings
+
+
+def ensure_document_index(
+    embedding_model: str,
+    document_language: str = "lt",
+) -> tuple[dict, np.ndarray]:
+    """Load a ready index, or build it and show already-done build stages otherwise."""
+    try:
+        metadata, embeddings = load_checked_index(
+            embedding_model,
+            document_language,
+        )
+    except (FileNotFoundError, RuntimeError) as error:
+        print(f"{document_language.upper()} index needs setup: {error}")
+        metadata = build_search_index(
+            embedding_model,
+            document_language,
+        )
+        metadata, embeddings = load_checked_index(
+            embedding_model,
+            document_language,
+        )
+        return metadata, embeddings
+
+    print(f"1. Read law files (already did) [{document_language.upper()}]")
+    print(f"2. Split into passages (already did) [{document_language.upper()}]")
+    print(f"3. Embed passages (already did) [{document_language.upper()}]")
+    print(f"4. Save index (already did) [{document_language.upper()}]")
     return metadata, embeddings
 
 
@@ -100,14 +154,29 @@ def print_laws_found(laws: list[LawVersion]) -> None:
     print(f"Newest version: {newest.valid_from} (from {newest.path.name})")
 
 
-def build_search_index(embedding_model: str) -> dict:
+def build_search_index(
+    embedding_model: str,
+    document_language: str = "lt",
+) -> dict:
     """Read the law files, split them into passages, embed them and save the index."""
     run_id = create_run_id()
 
-    laws = run_stage("1. Read law files", lambda: read_all_laws(config.DOCS_DIR), run_id)
+    laws = run_stage(
+        "1. Read law files",
+        lambda: read_all_laws(config.DOCS_DIR, document_language),
+        run_id,
+    )
     print_laws_found(laws)
 
-    chunks = run_stage("2. Split into passages", lambda: make_chunks_for_laws(laws), run_id)
+    chunks = run_stage(
+        "2. Split into passages",
+        lambda: (
+            make_chunks_for_laws(laws)
+            if document_language == "lt"
+            else make_chunks_for_laws(laws, document_language)
+        ),
+        run_id,
+    )
 
     texts = [chunk["text"] for chunk in chunks]
     print(f"Sending {len(texts)} passages to {embedding_model}...")
@@ -117,7 +186,13 @@ def build_search_index(embedding_model: str) -> dict:
 
     return run_stage(
         "4. Save index",
-        lambda: save_index(embedding_model, laws, chunks, embeddings),
+        lambda: save_index(
+            embedding_model,
+            laws,
+            chunks,
+            embeddings,
+            document_language=document_language,
+        ),
         run_id,
     )
 
@@ -213,6 +288,7 @@ def make_record(
         "question_id": question_id,
         "question": question,
         "language": checked_result["language"],
+        "document_language": run_settings["document_language"],
         "expected_articles": expected_articles,
         "retrieval_queries": retrieval_queries,
         "retrieval_settings": retrieval_settings,
@@ -263,19 +339,72 @@ def ask_question(
     run_id = create_run_id()
     answer_model = run_settings["answer_model"]
     started = time.perf_counter()
+    search_query = question
+
+    if mode in {"ask", "chat"}:
+        def learn_query_mappings() -> list[dict]:
+            nonlocal search_query
+            print("Analyzing the query for keyword mappings...")
+            mappings = extract_keyword_mappings(question, answer_model)
+            if not mappings:
+                removed = deduplicate_keyword_mapping_file()
+                for duplicate in removed:
+                    write_to_log(
+                        "Deduplicated keyword mapping: removed duplicate "
+                        f'for original_query "{duplicate.get("original_query", "")}".',
+                        run_id,
+                    )
+                search_query, matched = adjust_query_for_legal_terms(question)
+                if search_query != question:
+                    write_to_log(
+                        f"Adjusted query to legal terms: {search_query}",
+                        run_id,
+                    )
+                print("No new keyword mappings found.")
+                return []
+            added = append_keyword_mappings(mappings)
+            removed = deduplicate_keyword_mapping_file()
+            for duplicate in removed:
+                write_to_log(
+                    "Deduplicated keyword mapping: removed duplicate "
+                    f'for original_query "{duplicate.get("original_query", "")}".',
+                    run_id,
+                )
+            search_query, matched = adjust_query_for_legal_terms(question)
+            if search_query != question:
+                write_to_log(
+                    f"Adjusted query to legal terms: {search_query}",
+                    run_id,
+                )
+            for mapping in added:
+                print(
+                    f'Added keyword mapping: '
+                    f'"{mapping["original_query"]}" -> '
+                    f'EN: "{mapping["keyword_mapped_en"]}", '
+                    f'LT: "{mapping["keyword_mapped_lt"]}".'
+                )
+            if not added:
+                print("No new keyword mappings; extracted mappings already exist.")
+            return added
+
+        run_stage(
+            "1. Learn query mappings",
+            learn_query_mappings,
+            run_id,
+        )
 
     version, retrieved, retrieval_queries = run_stage(
-        "1. Search",
-        lambda: search_with_settings(question, run_settings, metadata, embeddings),
+        "2. Search",
+        lambda: search_with_settings(search_query, run_settings, metadata, embeddings),
         run_id,
     )
     answer_result = run_stage(
-        "2. Ask the answer model",
+        "3. Ask the answer model",
         lambda: ask_answer_model(question, retrieved, version, answer_model),
         run_id,
     )
     checked_result = run_stage(
-        "3. Check quotes",
+        "4. Check quotes",
         lambda: check_quotes(question, answer_result, answer_model),
         run_id,
     )
@@ -294,7 +423,7 @@ def ask_question(
         question_id,
         expected_articles,
     )
-    run_stage("4. Save record", lambda: append_record(record), run_id)
+    run_stage("5. Save record", lambda: append_record(record), run_id)
     return record
 
 
@@ -352,7 +481,10 @@ def run_examples(run_settings: dict) -> Path:
     examples = read_example_questions()
     metadata, embeddings = run_stage(
         "Load index",
-        lambda: load_checked_index(run_settings["embedding_model"]),
+        lambda: load_checked_index(
+            run_settings["embedding_model"],
+            run_settings["document_language"],
+        ),
         run_id,
     )
 
@@ -508,7 +640,10 @@ def run_retrieval_check(run_settings: dict) -> Path:
     examples = read_example_questions()
     metadata, embeddings = run_stage(
         "Load index",
-        lambda: load_checked_index(run_settings["embedding_model"]),
+        lambda: load_checked_index(
+            run_settings["embedding_model"],
+            run_settings["document_language"],
+        ),
         run_id,
     )
 

@@ -77,7 +77,7 @@ def split_text_into_pieces(text: str, limit: int) -> list[str]:
     return [piece for piece in pieces if piece]
 
 
-def make_chunks(law: LawVersion) -> list[dict]:
+def make_chunks(law: LawVersion, document_language: str = "lt") -> list[dict]:
     """Make the passages of all articles of one law version."""
     chunks = []
 
@@ -85,7 +85,10 @@ def make_chunks(law: LawVersion) -> list[dict]:
         pieces = split_text_into_pieces(article.text, config.MAX_CHUNK_CHARS)
 
         # Every passage repeats the heading, so it names its article on its own.
-        heading = f"{article.number} straipsnis."
+        if document_language == "en":
+            heading = f"Article {article.number}."
+        else:
+            heading = f"{article.number} straipsnis."
         if article.title:
             heading += f" {article.title}"
 
@@ -105,9 +108,9 @@ def make_chunks(law: LawVersion) -> list[dict]:
     return chunks
 
 
-def make_chunks_for_laws(laws: list[LawVersion]) -> list[dict]:
+def make_chunks_for_laws(laws: list[LawVersion], document_language: str = "lt") -> list[dict]:
     """Make the passages of every law version, oldest version first."""
     chunks = []
     for law in sorted(laws, key=lambda law: law.valid_from):
-        chunks.extend(make_chunks(law))
+        chunks.extend(make_chunks(law, document_language))
     return chunks

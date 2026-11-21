@@ -101,6 +101,8 @@ python main.py ask "Koks yra maksimalus išbandymo terminas?"
 python main.py chat               # several questions in a row
 python main.py examples           # run examples/questions.json, save results
 python main.py retrieve           # search only, no answer model, hit@5 per language
+python main.py keyword-mapping "I was fired without notice" --answer-model gemma4:12b
+python main.py keyword-mappings "I was fired" "I quit" "no longer available" --count 3 --answer-model gemma4:12b
 
 python main.py ask --valid-from 2026-06-07 "How long is paternity leave?"
 python main.py retrieve --word-list --keyword-bonus
@@ -126,6 +128,24 @@ Example: `python main.py ask --answer-model qwen3:4b --embedding-model bge-m3 ".
 - The Qwen3 query instruction is used only for Qwen3 embedding models. Other models get the plain question.
 - Every record in `logs/qa_log.jsonl` and every saved file names both models. There is no benchmark command. We compare runs later from the logs.
 
+### Keyword mappings
+
+`keyword_mapping.json` contains `original_query`, `translated_query`,
+`keyword_mapped_en`, and `keyword_mapped_lt`.
+For Lithuanian queries, `translated_query` is English; English queries copy the
+original text. Both mapped legal terms are used as search-query variants.
+
+- Menu option 4 sends the entered text to the configured answer model.
+- Batch menu option 4 asks for a count, then for `Input 1`, `Input 2`, and so on.
+- Batch extraction runs through a pool of up to four model workers.
+- Batch workers print when they start and finish an input.
+- Normal `ask` and `chat` queries run mapping extraction before retrieval, using the selected answer model.
+- CLI: `python main.py keyword-mapping "I was fired without notice" --answer-model gemma4:12b`
+- The answer model extracts original phrases and formal labour-law terms, then the program appends valid, deduplicated JSON rows.
+- After batch and normal question mapping, duplicate `original_query` rows are removed. The lowest JSON-list position wins, and removed duplicates are printed and written with `write_to_log`.
+- When an `ask` or `chat` query is processed, the JSON file is searched after deduplication. Matching `original_query` or `translated_query` text is replaced by `keyword_mapped_en` for English questions or `keyword_mapped_lt` for Lithuanian questions. The adjusted legal query is used for retrieval, while the original question is retained for the answer prompt and log record.
+- Gemma 4 is suitable for this JSON extraction task. The program does not require an embedding model in mapping mode.
+
 ### Settings
 
 All settings are in `raglib/config.py`. Each one can be set with an environment variable or a `.env` file.
@@ -133,9 +153,11 @@ All settings are in `raglib/config.py`. Each one can be set with an environment 
 | Setting | Env variable | Default |
 |---|---|---|
 | Ollama address | `OLLAMA_URL` | `http://localhost:11434` |
+| Indexed document language | `RAG_DOCUMENT_LANGUAGE` | `lt` |
 | Answer model | `ANSWER_MODEL` | `gemma4:12b` |
 | Embedding model | `EMBEDDING_MODEL` | `qwen3-embedding:0.6b` |
 | Request timeout (seconds, issue #14) | `OLLAMA_TIMEOUT` | 600 |
+| Interactive menu inactivity timeout (seconds) | `RAG_WAITING_TIME` | 60 |
 | Passages returned | `RAG_TOP_K` | 5 |
 | Max passage size (characters) | `RAG_CHUNK_CHARS` | 1800 |
 | Max excerpt text in the prompt (characters) | `RAG_MAX_CONTEXT_CHARS` | 12000 |
@@ -164,19 +186,20 @@ Both are off by default. Each record stores the settings and the real search que
 
 ## Data
 
-We downloaded both consolidated Lithuanian files on 2026-10-25.
+All raw `.docx` and `.pdf` source files are kept directly in `docs/`.
 
 | File in `docs/` | Version | Source |
 |---|---|---|
 | `AR_2026-11-01.pdf` | 2026-11-01 to 2026-12-31 (newest, includes amending law XV-1058) | [Seimas legal register](https://e-seimas.lrs.lt/portal/legalAct/lt/TAD/10c6bfd07bd511e6a0f68fd135e6f40c/pKEWaaDDLH) |
 | `darbo_kodeksas_etar_2026-06-07_iki_2026-10-31.docx` | 2026-06-07 to 2026-10-31 | [TAR register](https://www.e-tar.lt/portal/lt/legalAct/f6d686707e7011e6b969d7ae07280e89/asr), [Word export](https://www.e-tar.lt/rs/actualedition/f6d686707e7011e6b969d7ae07280e89/jlrUauipfr/format/MSO2010_DOCX/) |
+| `Lithuanian_Labour_Code_EN.docx` | English consolidated translation, from 2027-01-01 | Team's unofficial English translation |
+| `Lithuanian_Labour_Code_EN.pdf` | English consolidated translation, from 2027-01-01 | Team's unofficial English translation |
+| `darbo_kodeksas_261101.docx` | Amending law XV-1058 | Reference only; not used as an indexed Labour Code |
 
-`docs/` holds only the consolidated Lithuanian versions that we read (top level only). `docs/reference/` holds files that we keep for reference and never read:
-
-- `darbo_kodeksas_261101.docx` is the amending law XV-1058, not the Code itself.
-- `Lithuanian_Labour_Code_EN.docx` / `.pdf` is the team's unofficial English translation ("Consolidated version as of 1 January 2027").
-
-We do not read them because the program searches only the official Lithuanian text. The amending law is not a full Code, and the translation is unofficial and newer than the Lithuanian files.
+Before the menu or questions, select LT or EN. LT indexing reads the two official
+Lithuanian sources. EN indexing uses the English DOCX by preference and falls
+back to the English PDF. The amending-law and PDF duplicate sources are excluded
+by the language-specific source selector. LT and EN indices are cached separately.
 
 To use a new version, put the `.docx` or `.pdf` in `docs/` and run `build-index`. If `docs/` changes, the program asks for a rebuild.
 

@@ -6,6 +6,7 @@ from pathlib import Path
 
 from raglib.ingest import (
     ARTICLE_HEADING,
+    ENGLISH_ARTICLE_HEADING,
     find_law_files,
     is_act_line,
     is_note_header,
@@ -144,6 +145,47 @@ def normalise_article_number(number: str) -> str:
     return re.sub(r"-1$", "¹", number)
 
 
+ENGLISH_VERSION = re.compile(
+    r"Consolidated version as of (\d{1,2}) ([A-Za-z]+) (\d{4})",
+    re.IGNORECASE,
+)
+MONTH_NUMBERS = {
+    "january": "01", "february": "02", "march": "03", "april": "04",
+    "may": "05", "june": "06", "july": "07", "august": "08",
+    "september": "09", "october": "10", "november": "11", "december": "12",
+}
+
+
+def read_english_version_dates(paragraphs: list[str]) -> tuple[str, str]:
+    for paragraph in paragraphs:
+        match = ENGLISH_VERSION.search(paragraph)
+        if match:
+            day = match.group(1).zfill(2)
+            month = MONTH_NUMBERS.get(match.group(2).lower())
+            if month:
+                return f"{match.group(3)}-{month}-{day}", ""
+    raise ValueError("The English document has no 'Consolidated version as of ...' date.")
+
+
+def group_english_paragraphs_by_article(
+    paragraphs: list[str],
+) -> list[tuple[str, str, list[str]]]:
+    groups = []
+    current = None
+    for paragraph in paragraphs:
+        heading = ENGLISH_ARTICLE_HEADING.match(paragraph)
+        if heading:
+            current = (heading.group(1), heading.group(2).strip(), [])
+            groups.append(current)
+        elif current is not None:
+            if paragraph.startswith("Amendments to the Article"):
+                continue
+            if paragraph.lower().startswith("no. ") and "published in" in paragraph.lower():
+                continue
+            current[2].append(paragraph)
+    return groups
+
+
 def group_paragraphs_by_article(
     paragraphs: list[str],
 ) -> list[tuple[str, str, list[str]]]:
@@ -194,7 +236,59 @@ def split_into_articles(
 
 
 def read_law(path: Path) -> LawVersion:
+    return read_law_in_language(path, "lt")
+
+
+def read_law_in_language(path: Path, document_language: str = "lt") -> LawVersion:
     paragraphs = read_paragraphs(path)
+    if document_language == "en":
+        valid_from, valid_to = read_english_version_dates(paragraphs)
+        start = next(
+            (
+                index
+                for index, paragraph in enumerate(paragraphs)
+                if ENGLISH_ARTICLE_HEADING.match(paragraph)
+            ),
+            None,
+        )
+        if start is None:
+            raise ValueError(f"No English article headings were found in {path.name}.")
+        start_paragraph = paragraphs[start]
+        if start_paragraph.startswith("Article 1.") and "Approval" in start_paragraph:
+            first_code_article = next(
+                (
+                    index
+                    for index, paragraph in enumerate(paragraphs[start + 1:], start + 1)
+                    if ENGLISH_ARTICLE_HEADING.match(paragraph)
+                    and "Purpose of the Labour Code" in paragraph
+                ),
+                None,
+            )
+            if first_code_article is not None:
+                start = first_code_article
+        code_paragraphs = paragraphs[start:]
+        groups = group_english_paragraphs_by_article(code_paragraphs)
+        articles = []
+        for number, title, body in groups:
+            text = "\n".join(body).strip()
+            if not text:
+                continue
+            articles.append(
+                Article(
+                    number=number,
+                    title=title,
+                    text=text,
+                    source_file=path.name,
+                    valid_from=valid_from,
+                    valid_to=valid_to,
+                )
+            )
+        if not articles:
+            raise ValueError(f"No English articles were found in {path.name}.")
+        return LawVersion(
+            path=path, valid_from=valid_from, valid_to=valid_to, articles=articles
+        )
+
     valid_from, valid_to = read_version_dates(paragraphs, path)
 
     start = find_code_start(paragraphs)
@@ -210,12 +304,12 @@ def read_law(path: Path) -> LawVersion:
     )
 
 
-def read_all_laws(docs_dir: Path) -> list[LawVersion]:
+def read_all_laws(docs_dir: Path, document_language: str = "lt") -> list[LawVersion]:
     laws = []
     file_by_valid_from = {}
 
-    for path in find_law_files(docs_dir):
-        law = read_law(path)
+    for path in find_law_files(docs_dir, document_language):
+        law = read_law_in_language(path, document_language)
         if law.valid_from in file_by_valid_from:
             other_name = file_by_valid_from[law.valid_from]
             raise ValueError(
