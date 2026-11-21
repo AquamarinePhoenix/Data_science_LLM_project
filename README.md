@@ -144,6 +144,7 @@ All settings are in `raglib/config.py`. Each one can be set with an environment 
 | Seed | `OLLAMA_SEED` | 42 |
 | Context window (set explicitly so text is not cut off) | `OLLAMA_NUM_CTX` | 8192 |
 | Max answer tokens | `OLLAMA_NUM_PREDICT` | 1000 |
+| Thinking/reasoning mode | `think: false` in Ollama requests | disabled |
 | Embedding batch size | `RAG_EMBED_BATCH_SIZE` | 16 |
 | Law version (empty = newest) | `RAG_LAW_VALID_FROM` | none |
 | Word list | `RAG_USE_WORD_LIST` | false |
@@ -182,6 +183,7 @@ To use a new version, put the `.docx` or `.pdf` in `docs/` and run `build-index`
 ## Measured retrieval
 
 We re-measured retrieval only on 2026-11-03 with the current code, `qwen3-embedding:0.6b` and top 5. A hit means the expected article is among the 5 retrieved articles. The "not in the Code" question is not counted.
+Retrieval JSON also reports Precision@K, Recall@K and MRR@K by language and overall.
 
 On the 19 development questions in `examples/questions.json`:
 

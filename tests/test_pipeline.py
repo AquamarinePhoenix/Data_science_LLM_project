@@ -345,6 +345,14 @@ def test_ask_question_record_names_models_and_has_all_fields(ask_setup):
     assert record["tokens"]["prompt"] == 10
     assert record["tokens"]["answer"] == 5
     assert record["prompt_chars"] == len("the prompt")
+    assert record["settings"]["thinking"] is False
+    assert record["answer_output"]["chars"] == len("Three months [36]")
+    assert record["answer_output"]["words"] == 3
+    assert record["answer_output"]["paragraph_count"] == 1
+    assert record["answer_output"]["average_paragraph_chars"] == len("Three months [36]")
+    assert record["answer_output"]["max_paragraph_chars"] == len("Three months [36]")
+    assert record["answer_output"]["sentence_count"] == 1
+    assert record["original_answer"] == "Three months [36]"
     assert record["index_created_at"] == METADATA["created_at"]
     assert "elapsed_seconds" in record
     assert "retrieval_settings" in record
@@ -430,6 +438,10 @@ def test_run_retrieval_check_saves_embedding_model_and_language_totals(examples_
     assert totals["lt"]["questions"] == 2
     assert totals["lt"]["answerable"] == 1
     assert totals["lt"]["hits"] == 1
+    assert totals["en"]["precision_at_k"] is not None
+    assert totals["en"]["recall_at_k"] is not None
+    assert totals["en"]["mrr_at_k"] is not None
+    assert totals["all"]["answerable"] == 3
 
 
 def test_run_retrieval_check_saves_hit_in_top_k_for_every_question(examples_setup, monkeypatch):
@@ -437,6 +449,11 @@ def test_run_retrieval_check_saves_hit_in_top_k_for_every_question(examples_setu
     run_retrieval_check(make_run_settings())
     rows = examples_setup["data"]["results"]
     assert [row["hit_in_top_k"] for row in rows] == [True, False, True, None]
+    assert rows[0]["precision_at_k"] == 0.5
+    assert rows[0]["recall_at_k"] == 1.0
+    assert rows[0]["reciprocal_rank"] == 1.0
+    assert rows[1]["reciprocal_rank"] is None
+    assert rows[3]["precision_at_k"] is None
     assert all("hit_top_5" not in row for row in rows)
 
 

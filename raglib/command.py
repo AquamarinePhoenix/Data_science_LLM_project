@@ -103,6 +103,13 @@ def print_result(record: dict) -> None:
         f"tokens: prompt {record['tokens']['prompt']}, "
         f"answer {record['tokens']['answer']}"
     )
+    answer_output = record.get("answer_output")
+    if answer_output:
+        print(
+            f"Output: {answer_output['chars']} characters, "
+            f"{answer_output['words']} words, "
+            f"{answer_output['paragraph_count']} paragraphs"
+        )
 
 
 def make_settings_from_arguments(args: argparse.Namespace, needs_answer_model: bool) -> dict:

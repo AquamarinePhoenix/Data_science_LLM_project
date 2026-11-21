@@ -184,6 +184,7 @@ def add_missing_meaning_line(
 def check_quotes(question: str, answer_result: dict, answer_model: str) -> dict:
     """Return a copy of the answer result with checked quotes, adding what is missing."""
     answer = answer_result["answer"]
+    original_answer = answer
     language = answer_result["language"]
     used_passages = answer_result["used_passages"]
 
@@ -201,5 +202,6 @@ def check_quotes(question: str, answer_result: dict, answer_model: str) -> dict:
 
     checked_result = dict(answer_result)
     checked_result["answer"] = answer
+    checked_result["original_answer"] = original_answer
     checked_result["quotes"] = quotes
     return checked_result

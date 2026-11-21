@@ -7,6 +7,7 @@ Ask a question:  1. search -> 2. ask the answer model -> 3. check quotes -> 4. s
 from __future__ import annotations
 
 import json
+import re
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -165,6 +166,25 @@ def count_tokens(ollama_response: dict) -> dict:
     }
 
 
+def answer_output_stats(answer: str) -> dict:
+    """Summarise the final answer text for logs and run comparisons."""
+    paragraphs = [paragraph.strip() for paragraph in re.split(r"\n\s*\n", answer) if paragraph.strip()]
+    paragraph_lengths = [len(paragraph) for paragraph in paragraphs]
+    sentences = [sentence.strip() for sentence in re.split(r"[.!?]+", answer) if sentence.strip()]
+    return {
+        "chars": len(answer),
+        "words": len(answer.split()),
+        "paragraph_count": len(paragraphs),
+        "average_paragraph_chars": (
+            round(sum(paragraph_lengths) / len(paragraph_lengths), 2)
+            if paragraph_lengths
+            else 0
+        ),
+        "max_paragraph_chars": max(paragraph_lengths, default=0),
+        "sentence_count": len(sentences),
+    }
+
+
 def make_record(
     question: str,
     run_settings: dict,
@@ -209,6 +229,7 @@ def make_record(
         "settings": {
             "top_k": config.TOP_K,
             "keyword_weight": retrieval_settings["keyword_weight"],
+            "thinking": False,
             "temperature": config.TEMPERATURE,
             "top_p": config.TOP_P,
             "seed": config.SEED,
@@ -221,6 +242,8 @@ def make_record(
             "use_keyword_bonus": run_settings["use_keyword_bonus"],
         },
         "tokens": count_tokens(checked_result["ollama_response"]),
+        "answer_output": answer_output_stats(checked_result["answer"]),
+        "original_answer": checked_result.get("original_answer", checked_result["answer"]),
         "elapsed_seconds": round(elapsed_seconds, 2),
         "index_created_at": metadata["created_at"],
         "prompt_chars": len(checked_result["prompt"]),
@@ -370,6 +393,19 @@ def run_examples(run_settings: dict) -> Path:
 
 def make_retrieval_row(example: dict, retrieved: list[dict], queries: list[str]) -> dict:
     articles = unique_articles(retrieved)
+    expected = list(dict.fromkeys(example["expected_articles"]))
+    relevant_retrieved = [article for article in articles if article in expected]
+    reciprocal_rank = None
+    precision = None
+    recall = None
+    if expected:
+        for rank, article in enumerate(articles, start=1):
+            if article in expected:
+                reciprocal_rank = 1.0 / rank
+                break
+        precision = len(relevant_retrieved) / len(articles) if articles else 0.0
+        recall = len(relevant_retrieved) / len(expected)
+
     return {
         "question_id": example["id"],
         "split": example.get("split", "development"),
@@ -379,6 +415,9 @@ def make_retrieval_row(example: dict, retrieved: list[dict], queries: list[str])
         "expected_articles": example["expected_articles"],
         "retrieved_articles": articles,
         "hit_in_top_k": is_hit(example["expected_articles"], articles),
+        "precision_at_k": round(precision, 4) if precision is not None else None,
+        "recall_at_k": round(recall, 4) if recall is not None else None,
+        "reciprocal_rank": round(reciprocal_rank, 4) if reciprocal_rank is not None else None,
         "queries": queries,
         "retrieved": retrieved,
     }
@@ -411,26 +450,55 @@ def count_hits_by_language(rows: list[dict]) -> dict:
             if row["hit_in_top_k"]:
                 hits += 1
 
+        precision_values = [row["precision_at_k"] for row in answerable if row["precision_at_k"] is not None]
+        recall_values = [row["recall_at_k"] for row in answerable if row["recall_at_k"] is not None]
+        reciprocal_ranks = [row["reciprocal_rank"] for row in answerable if row["reciprocal_rank"] is not None]
         totals[language] = {
             "questions": len(language_rows),
             "answerable": len(answerable),
             "hits": hits,
             "not_in_code": len(language_rows) - len(answerable),
+            "hit_at_k": round(hits / len(answerable), 4) if answerable else None,
+            "precision_at_k": round(sum(precision_values) / len(precision_values), 4) if precision_values else None,
+            "recall_at_k": round(sum(recall_values) / len(recall_values), 4) if recall_values else None,
+            "mrr_at_k": round(sum(reciprocal_ranks) / len(reciprocal_ranks), 4) if reciprocal_ranks else None,
         }
+
+    all_answerable = [row for row in rows if row["expected_articles"]]
+    all_hits = sum(bool(row["hit_in_top_k"]) for row in all_answerable)
+    all_precision = [row["precision_at_k"] for row in all_answerable if row["precision_at_k"] is not None]
+    all_recall = [row["recall_at_k"] for row in all_answerable if row["recall_at_k"] is not None]
+    all_rr = [row["reciprocal_rank"] for row in all_answerable if row["reciprocal_rank"] is not None]
+    totals["all"] = {
+        "questions": len(rows),
+        "answerable": len(all_answerable),
+        "hits": all_hits,
+        "not_in_code": len(rows) - len(all_answerable),
+        "hit_at_k": round(all_hits / len(all_answerable), 4) if all_answerable else None,
+        "precision_at_k": round(sum(all_precision) / len(all_precision), 4) if all_precision else None,
+        "recall_at_k": round(sum(all_recall) / len(all_recall), 4) if all_recall else None,
+        "mrr_at_k": round(sum(all_rr) / len(all_rr), 4) if all_rr else None,
+    }
     return totals
 
 
 def print_hit_totals(totals: dict) -> None:
-    print(f"\nSummary (expected article in the top {config.TOP_K})")
-    print(f"{'language':<10} {'questions':<10} {'answerable':<11} {'hits':<10}")
+    print(f"\nRetrieval summary (top {config.TOP_K})")
+    print(
+        f"{'language':<10} {'answerable':<11} {'hit@k':<8} "
+        f"{'precision':<10} {'recall':<10} {'MRR':<8}"
+    )
     for language, name in LANGUAGE_NAMES.items():
         row = totals[language]
         extra = ""
         if row["not_in_code"]:
             extra = f"  ({row['not_in_code']} not in the Code)"
+        hit = f"{row['hits']}/{row['answerable']}" if row["answerable"] else "n/a"
         print(
-            f"{name:<10} {row['questions']:<10} {row['answerable']:<11} "
-            f"{row['hits']}/{row['answerable']}{extra}"
+            f"{name:<10} {row['answerable']:<11} {hit:<8} "
+            f"{row['precision_at_k'] if row['precision_at_k'] is not None else 'n/a':<10} "
+            f"{row['recall_at_k'] if row['recall_at_k'] is not None else 'n/a':<10} "
+            f"{row['mrr_at_k'] if row['mrr_at_k'] is not None else 'n/a':<8}{extra}"
         )
 
 
