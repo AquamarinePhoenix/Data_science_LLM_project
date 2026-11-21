@@ -15,6 +15,10 @@ SUPERSCRIPT_DIGITS = str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹")
 ARTICLE_HEADING = re.compile(
     r"^(\d{1,3}(?:[¹²³⁴⁵⁶⁷⁸⁹]|-\s*\d+)?)\s+straipsnis\s*\.\s*(.*)$"
 )
+ENGLISH_ARTICLE_HEADING = re.compile(
+    r"^Article\s+(\d{1,3}(?:\([^)]+\))?)\.\s*(.*)$",
+    re.IGNORECASE,
+)
 
 # These lines begin the amendment history and are not part of the law.
 NOTE_STARTS = (
@@ -65,7 +69,7 @@ LAW_SUFFIXES = {".docx", ".pdf"}
 
 # --- Finding the files ---
 
-def find_law_files(docs_dir: Path) -> list[Path]:
+def find_law_files(docs_dir: Path, document_language: str = "lt") -> list[Path]:
     if not docs_dir.exists():
         raise FileNotFoundError(f"The documents folder is missing: {docs_dir}")
 
@@ -73,8 +77,26 @@ def find_law_files(docs_dir: Path) -> list[Path]:
     for path in sorted(docs_dir.iterdir()):
         if path.name.startswith("~$"):
             continue
-        if path.suffix.lower() in LAW_SUFFIXES:
-            files.append(path)
+        if path.suffix.lower() not in LAW_SUFFIXES:
+            continue
+        if document_language == "lt":
+            if (
+                "Lithuanian_Labour_Code_EN" not in path.name
+                and "261101" not in path.name
+            ):
+                files.append(path)
+        elif document_language == "en":
+            if "Lithuanian_Labour_Code_EN" in path.name:
+                files.append(path)
+        else:
+            raise ValueError("document_language must be 'lt' or 'en'.")
+
+    if document_language == "en":
+        docx_files = [path for path in files if path.suffix.lower() == ".docx"]
+        if docx_files:
+            files = docx_files
+        if len(files) > 1:
+            files = [files[0]]
 
     if not files:
         raise FileNotFoundError(f"There are no .docx or .pdf files in {docs_dir}")

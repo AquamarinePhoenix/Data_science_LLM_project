@@ -18,7 +18,11 @@ EMBEDDINGS_FILE_NAME = "embeddings.npy"
 SAFE_FOLDER_CHARACTERS = "-_."
 
 
-def index_folder(embedding_model: str, index_dir: Path | None = None) -> Path:
+def index_folder(
+    embedding_model: str,
+    index_dir: Path | None = None,
+    document_language: str = "lt",
+) -> Path:
     """Folder of one embedding model, for example qwen3-embedding:0.6b -> qwen3-embedding_0.6b."""
     if index_dir is None:
         index_dir = config.INDEX_DIR
@@ -29,7 +33,9 @@ def index_folder(embedding_model: str, index_dir: Path | None = None) -> Path:
             safe_name += character
         else:
             safe_name += "_"
-    return index_dir / safe_name
+    if document_language == "lt":
+        return index_dir / safe_name
+    return index_dir / f"{safe_name}__{document_language}"
 
 
 def build_index_command(embedding_model: str) -> str:
@@ -60,7 +66,12 @@ def make_file_info(law: LawVersion, chunk_count: int) -> dict:
     }
 
 
-def make_metadata(embedding_model: str, laws: list[LawVersion], chunks: list[dict]) -> dict:
+def make_metadata(
+    embedding_model: str,
+    laws: list[LawVersion],
+    chunks: list[dict],
+    document_language: str = "lt",
+) -> dict:
     files = []
     for law in sorted(laws, key=lambda law: law.valid_from):
         files.append(make_file_info(law, count_chunks_of_law(law, chunks)))
@@ -68,6 +79,7 @@ def make_metadata(embedding_model: str, laws: list[LawVersion], chunks: list[dic
     return {
         "created_at": timestamp_now(),
         "embedding_model": embedding_model,
+        "document_language": document_language,
         "max_chunk_chars": config.MAX_CHUNK_CHARS,
         "newest_version": newest_version(laws).valid_from,
         "files": files,
@@ -81,11 +93,12 @@ def save_index(
     chunks: list[dict],
     embeddings: np.ndarray,
     index_dir: Path | None = None,
+    document_language: str = "lt",
 ) -> dict:
     """Write index.json and embeddings.npy into the folder of this embedding model."""
-    metadata = make_metadata(embedding_model, laws, chunks)
+    metadata = make_metadata(embedding_model, laws, chunks, document_language)
 
-    folder = index_folder(embedding_model, index_dir)
+    folder = index_folder(embedding_model, index_dir, document_language)
     folder.mkdir(parents=True, exist_ok=True)
     metadata_path = folder / METADATA_FILE_NAME
     embeddings_path = folder / EMBEDDINGS_FILE_NAME
@@ -102,9 +115,10 @@ def save_index(
 def load_index(
     embedding_model: str,
     index_dir: Path | None = None,
+    document_language: str = "lt",
 ) -> tuple[dict, np.ndarray]:
     """Load the index of one embedding model from disk."""
-    folder = index_folder(embedding_model, index_dir)
+    folder = index_folder(embedding_model, index_dir, document_language)
     metadata_path = folder / METADATA_FILE_NAME
     embeddings_path = folder / EMBEDDINGS_FILE_NAME
     build_command = build_index_command(embedding_model)
@@ -117,6 +131,12 @@ def load_index(
 
     with open(metadata_path, encoding="utf-8") as file:
         metadata = json.load(file)
+
+    if metadata.get("document_language", "lt") != document_language:
+        raise RuntimeError(
+            f"{folder} was built for {metadata.get('document_language', 'lt')} documents, "
+            f"not {document_language}."
+        )
     embeddings = np.load(embeddings_path)
 
     if metadata["embedding_model"] != embedding_model:
@@ -134,17 +154,26 @@ def load_index(
     return metadata, embeddings
 
 
-def find_index_problems(metadata: dict, docs_dir: Path | None = None) -> list[str]:
+def find_index_problems(
+    metadata: dict,
+    docs_dir: Path | None = None,
+    document_language: str = "lt",
+) -> list[str]:
     """Return the reasons why the index is out of date."""
     if docs_dir is None:
         docs_dir = config.DOCS_DIR
     problems = []
+    if metadata.get("document_language", "lt") != document_language:
+        problems.append(
+            f"the index language is {metadata.get('document_language', 'lt')}, "
+            f"not {document_language}"
+        )
 
     if metadata["max_chunk_chars"] != config.MAX_CHUNK_CHARS:
         problems.append("the chunk size setting is different")
 
     current_files = {}
-    for path in find_law_files(docs_dir):
+    for path in find_law_files(docs_dir, document_language):
         current_files[path.name] = path
 
     indexed_names = []

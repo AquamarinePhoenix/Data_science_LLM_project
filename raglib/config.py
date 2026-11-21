@@ -13,12 +13,17 @@ DOCS_DIR = PROJECT_ROOT / "docs"
 INDEX_DIR = PROJECT_ROOT / "index"
 LOGS_DIR = PROJECT_ROOT / "logs"
 EXAMPLES_FILE = PROJECT_ROOT / "examples" / "questions.json"
+KEYWORD_MAPPING_FILE = PROJECT_ROOT / "keyword_mapping.json"
+DOCUMENT_LANGUAGE = os.getenv("RAG_DOCUMENT_LANGUAGE", "lt").lower()
+if DOCUMENT_LANGUAGE not in {"lt", "en"}:
+    DOCUMENT_LANGUAGE = "lt"
 
 # models (the defaults can be changed per run with --answer-model / --embedding-model or the menu)
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434").rstrip("/")
 ANSWER_MODEL = os.getenv("ANSWER_MODEL", os.getenv("OLLAMA_MODEL", "gemma4:12b"))
 EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "qwen3-embedding:0.6b")
 OLLAMA_TIMEOUT = int(os.getenv("OLLAMA_TIMEOUT", "600"))
+WAITING_TIME = int(os.getenv("RAG_WAITING_TIME", "60"))
 EMBED_BATCH_SIZE = int(os.getenv("RAG_EMBED_BATCH_SIZE", "16"))
 
 # Qwen3-Embedding expects this instruction before questions, not before documents.
