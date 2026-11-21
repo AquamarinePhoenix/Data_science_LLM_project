@@ -67,6 +67,13 @@ def test_index_folder_uses_a_safe_name(index_dir):
     assert index_folder(MODEL_A, index_dir) == index_dir / "qwen3-embedding_0.6b"
 
 
+def test_index_folder_separates_english_from_lithuanian(index_dir):
+    lt_folder = index_folder(MODEL_A, index_dir, "lt")
+    en_folder = index_folder(MODEL_A, index_dir, "en")
+    assert lt_folder == index_dir / "qwen3-embedding_0.6b"
+    assert en_folder == index_dir / "qwen3-embedding_0.6b__en"
+
+
 def test_different_models_get_different_folders(index_dir):
     assert index_folder(MODEL_A, index_dir) != index_folder(MODEL_B, index_dir)
 

@@ -285,10 +285,11 @@ def test_mark_used_passages_returns_new_dicts_and_leaves_the_input_alone():
 
 @pytest.fixture
 def ask_setup(monkeypatch):
-    calls = {"search": [], "search_kwargs": [], "answer": [], "checked": [], "appended": []}
+    calls = {"search": [], "search_questions": [], "search_kwargs": [], "answer": [], "checked": [], "appended": []}
 
     def fake_search(question, metadata, embeddings, embedding_model, **kwargs):
         calls["search"].append(embedding_model)
+        calls["search_questions"].append(question)
         calls["search_kwargs"].append(kwargs)
         return VERSION, fake_retrieved(), ["query one"]
 
@@ -301,6 +302,14 @@ def ask_setup(monkeypatch):
         return fake_check_quotes(question, answer_result, answer_model)
 
     monkeypatch.setattr(pipeline, "search", fake_search)
+    monkeypatch.setattr(pipeline, "extract_keyword_mappings", lambda question, model: [])
+    monkeypatch.setattr(pipeline, "append_keyword_mappings", lambda mappings: [])
+    monkeypatch.setattr(pipeline, "deduplicate_keyword_mapping_file", lambda: [])
+    monkeypatch.setattr(
+        pipeline,
+        "adjust_query_for_legal_terms",
+        lambda question: (question, []),
+    )
     monkeypatch.setattr(pipeline, "ask_answer_model", recording_answer)
     monkeypatch.setattr(pipeline, "check_quotes", recording_check)
     monkeypatch.setattr(pipeline, "append_record", lambda record, *a, **k: calls["appended"].append(record))
@@ -318,7 +327,8 @@ def test_ask_question_passes_chosen_models_to_search_answer_and_quote_check(ask_
 def test_ask_question_logs_the_four_stages_in_order(ask_setup, quiet_logs):
     ask_question("How long?", make_run_settings(), METADATA, np.zeros((2, 2)))
     assert stage_names(quiet_logs) == [
-        "1. Search", "2. Ask the answer model", "3. Check quotes", "4. Save record",
+        "1. Learn query mappings", "2. Search", "3. Ask the answer model",
+        "4. Check quotes", "5. Save record",
     ]
 
 
@@ -331,6 +341,62 @@ def test_ask_question_sends_search_flags_to_search(ask_setup):
     assert kwargs["valid_from"] == "2026-06-07"
     assert kwargs["use_word_list"] is True
     assert kwargs["use_keyword_bonus"] is True
+
+
+def test_ask_question_learns_mappings_before_search(ask_setup, monkeypatch):
+    seen = []
+    mappings = [{
+        "original_query": "fired",
+        "translated_query": "fired",
+        "keyword_mapped_en": "termination of employment",
+        "keyword_mapped_lt": "darbo sutarties nutraukimas",
+    }]
+
+    monkeypatch.setattr(
+        pipeline,
+        "extract_keyword_mappings",
+        lambda question, model: seen.append((question, model)) or mappings,
+    )
+    monkeypatch.setattr(
+        pipeline,
+        "append_keyword_mappings",
+        lambda extracted: seen.append(("append", extracted)) or mappings,
+    )
+
+    ask_question(
+        "I was fired",
+        make_run_settings(answer_model="gemma4:12b"),
+        METADATA,
+        np.zeros((2, 2)),
+        mode="ask",
+    )
+    assert seen[0] == ("I was fired", "gemma4:12b")
+    assert seen[1] == ("append", mappings)
+
+
+def test_ask_question_searches_with_adjusted_legal_query(ask_setup, monkeypatch):
+    monkeypatch.setattr(
+        pipeline,
+        "extract_keyword_mappings",
+        lambda question, model: [],
+    )
+    monkeypatch.setattr(
+        pipeline,
+        "adjust_query_for_legal_terms",
+        lambda question: (
+            "What is termination of employment?",
+            [{"original_query": "fired", "keyword_mapped_en": "termination of employment"}],
+        ),
+    )
+
+    ask_question(
+        "What happens if I was fired?",
+        make_run_settings(answer_model="gemma4:12b"),
+        METADATA,
+        np.zeros((2, 2)),
+        mode="ask",
+    )
+    assert ask_setup["search_questions"] == ["What is termination of employment?"]
 
 
 def test_ask_question_record_names_models_and_has_all_fields(ask_setup):

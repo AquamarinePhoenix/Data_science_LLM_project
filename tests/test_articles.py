@@ -14,6 +14,7 @@ from raglib.articles import (
     is_structure_heading,
     newest_version,
     read_all_laws,
+    read_law_in_language,
     read_version_dates,
     remove_amendment_notes,
 )
@@ -262,8 +263,19 @@ def test_missing_code_title_raises_value_error():
         find_code_start(paragraphs)
 
 
+def test_real_english_document_parses_articles():
+    law = read_law_in_language(
+        config.DOCS_DIR / "Lithuanian_Labour_Code_EN.docx",
+        "en",
+    )
+    assert law.valid_from == "2027-01-01"
+    assert law.valid_to == ""
+    assert len(law.articles) == 256
+    assert law.articles[0].number == "1"
+
+
 def test_two_files_with_the_same_valid_from_date_raise_value_error(tmp_path):
-    source = next(config.DOCS_DIR.glob("*.docx"))
+    source = config.DOCS_DIR / "darbo_kodeksas_etar_2026-06-07_iki_2026-10-31.docx"
     first = tmp_path / "kodeksas_a.docx"
     second = tmp_path / "kodeksas_b.docx"
     shutil.copy(source, first)

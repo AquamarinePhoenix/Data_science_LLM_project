@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+import time
 
 import pytest
 
@@ -31,6 +32,7 @@ def feed_inputs(monkeypatch, answers):
 def no_ollama(monkeypatch):
     monkeypatch.setattr(raglib.ollama_client, "list_installed_models", lambda: INSTALLED)
     monkeypatch.setattr(main_module, "list_installed_models", lambda: INSTALLED)
+    monkeypatch.setattr(main_module, "ensure_document_index", lambda model, language="lt": ({}, None))
 
 
 @pytest.fixture(autouse=True)
@@ -89,8 +91,24 @@ def test_show_menu_prints_current_models_and_options(capsys):
 
 
 def test_menu_exit_option_stops_the_loop(monkeypatch):
-    remaining = feed_inputs(monkeypatch, ["5"])
+    remaining = feed_inputs(monkeypatch, ["1", "6"])
     main_module.main_process()
+    assert remaining == []
+
+
+def test_menu_choice_times_out_and_returns_exit(monkeypatch, capsys):
+    def slow_input(prompt=""):
+        time.sleep(0.05)
+        return "1"
+
+    monkeypatch.setattr("builtins.input", slow_input)
+    assert main_module.read_menu_choice(0.01) == "6"
+    assert "Exiting" in capsys.readouterr().out
+
+
+def test_menu_choice_returns_entered_option(monkeypatch):
+    remaining = feed_inputs(monkeypatch, ["3"])
+    assert main_module.read_menu_choice(1) == "3"
     assert remaining == []
 
 
@@ -103,7 +121,7 @@ def test_menu_choose_models_uses_choose_from_list_and_shows_choice(monkeypatch, 
         return next(picks)
 
     monkeypatch.setattr(main_module, "choose_from_list", fake_choose)
-    feed_inputs(monkeypatch, ["1", "5"])
+    feed_inputs(monkeypatch, ["1", "1", "6"])
     main_module.main_process()
     assert len(titles) == 2
     out = capsys.readouterr().out
@@ -112,7 +130,7 @@ def test_menu_choose_models_uses_choose_from_list_and_shows_choice(monkeypatch, 
 
 
 def test_menu_invalid_option_keeps_the_loop_going(monkeypatch):
-    remaining = feed_inputs(monkeypatch, ["9", "abc", "5"])
+    remaining = feed_inputs(monkeypatch, ["1", "9", "abc", "6"])
     main_module.main_process()
     assert remaining == []
 
@@ -136,47 +154,74 @@ def choose_these_models(monkeypatch, answer_model, embedding_model):
 
 
 def test_menu_ask_runs_the_ask_command_with_the_default_models(monkeypatch, commands_run):
-    feed_inputs(monkeypatch, ["3", "How long is probation?", "5"])
+    feed_inputs(monkeypatch, ["1", "3", "How long is probation?", "6"])
     main_module.main_process()
     assert commands_run == [[
         "ask", "How long is probation?",
         "--answer-model", main_module.config.ANSWER_MODEL,
         "--embedding-model", main_module.config.EMBEDDING_MODEL,
+        "--document-language", "lt",
     ]]
 
 
 def test_menu_ask_uses_the_models_chosen_in_option_1(monkeypatch, commands_run):
     choose_these_models(monkeypatch, "llama3:8b", "bge-m3")
-    feed_inputs(monkeypatch, ["1", "3", "How long is probation?", "5"])
+    feed_inputs(monkeypatch, ["1", "1", "3", "How long is probation?", "6"])
     main_module.main_process()
     assert commands_run == [[
         "ask", "How long is probation?",
         "--answer-model", "llama3:8b", "--embedding-model", "bge-m3",
+        "--document-language", "lt",
     ]]
 
 
 def test_menu_build_index_uses_the_embedding_model_chosen_in_option_1(monkeypatch, commands_run):
     choose_these_models(monkeypatch, "llama3:8b", "bge-m3")
-    feed_inputs(monkeypatch, ["1", "2", "5"])
+    feed_inputs(monkeypatch, ["1", "1", "2", "6"])
     main_module.main_process()
     assert len(commands_run) == 1
     assert commands_run[0][0] == "build-index"
     assert "bge-m3" in commands_run[0]
+    assert "lt" in commands_run[0]
     assert "llama3:8b" not in commands_run[0]
 
 
 def test_menu_examples_use_both_models_chosen_in_option_1(monkeypatch, commands_run):
     choose_these_models(monkeypatch, "llama3:8b", "bge-m3")
-    feed_inputs(monkeypatch, ["1", "4", "5"])
+    feed_inputs(monkeypatch, ["1", "1", "5", "6"])
     main_module.main_process()
     assert len(commands_run) == 1
     assert commands_run[0][0] == "examples"
     assert "llama3:8b" in commands_run[0]
     assert "bge-m3" in commands_run[0]
+    assert "lt" in commands_run[0]
+
+
+def test_menu_append_keyword_mappings_in_batch(monkeypatch, commands_run):
+    feed_inputs(monkeypatch, [
+        "1",
+        "4",
+        "3",
+        "I was fired",
+        "I quit",
+        "no longer available",
+        "6",
+    ])
+    main_module.main_process()
+    assert commands_run == [[
+        "keyword-mappings",
+        "I was fired",
+        "I quit",
+        "no longer available",
+        "--count",
+        "3",
+        "--answer-model",
+        main_module.config.ANSWER_MODEL,
+    ]]
 
 
 def test_menu_ask_with_an_empty_question_runs_nothing(monkeypatch, commands_run, capsys):
-    feed_inputs(monkeypatch, ["3", "   ", "5"])
+    feed_inputs(monkeypatch, ["1", "3", "   ", "6"])
     main_module.main_process()
     assert commands_run == []
     assert "question" in capsys.readouterr().out.lower()
@@ -190,7 +235,7 @@ def test_menu_keeps_going_after_a_command_fails(monkeypatch):
         return 1
 
     monkeypatch.setattr(main_module, "run", failing_run)
-    remaining = feed_inputs(monkeypatch, ["2", "2", "5"])
+    remaining = feed_inputs(monkeypatch, ["1", "2", "2", "6"])
     main_module.main_process()
     assert remaining == []
     assert len(seen) == 2

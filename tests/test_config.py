@@ -8,7 +8,8 @@ from raglib import config
 
 ENV_NAMES = [
     "ANSWER_MODEL", "OLLAMA_MODEL", "EMBEDDING_MODEL", "OLLAMA_TIMEOUT",
-    "RAG_TOP_K", "OLLAMA_TEMPERATURE",
+    "RAG_TOP_K", "OLLAMA_TEMPERATURE", "RAG_WAITING_TIME",
+    "RAG_DOCUMENT_LANGUAGE",
 ]
 
 
@@ -56,6 +57,18 @@ def test_timeout_defaults_to_600_and_env_overrides(reload_config, monkeypatch):
     assert reload_config().OLLAMA_TIMEOUT == 600
     monkeypatch.setenv("OLLAMA_TIMEOUT", "30")
     assert reload_config().OLLAMA_TIMEOUT == 30
+
+
+def test_menu_waiting_time_defaults_to_60_and_env_overrides(reload_config, monkeypatch):
+    assert reload_config().WAITING_TIME == 60
+    monkeypatch.setenv("RAG_WAITING_TIME", "15")
+    assert reload_config().WAITING_TIME == 15
+
+
+def test_document_language_defaults_to_lt_and_env_overrides(reload_config, monkeypatch):
+    assert reload_config().DOCUMENT_LANGUAGE == "lt"
+    monkeypatch.setenv("RAG_DOCUMENT_LANGUAGE", "en")
+    assert reload_config().DOCUMENT_LANGUAGE == "en"
 
 
 def test_numeric_settings_can_be_set_by_env(reload_config, monkeypatch):
