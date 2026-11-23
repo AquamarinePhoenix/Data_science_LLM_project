@@ -161,6 +161,9 @@ All settings are in `raglib/config.py`. Each one can be set with an environment 
 | Interactive menu inactivity timeout (seconds) | `RAG_WAITING_TIME` | 60 |
 | Passages returned | `RAG_TOP_K` | 5 |
 | Minimum top cosine similarity for relevant retrieval | `RAG_MIN_VECTOR_SIMILARITY` | 0.65 |
+| Cross-encoder reranking | `RAG_USE_CROSS_ENCODER` | true |
+| Cross-encoder model | `RAG_CROSS_ENCODER_MODEL` | `cross-encoder/ms-marco-MiniLM-L-6-v2` |
+| Embedding candidates reranked by cross-encoder | `RAG_CROSS_ENCODER_CANDIDATES` | 20 |
 | Max passage size (characters) | `RAG_CHUNK_CHARS` | 1800 |
 | Max excerpt text in the prompt (characters) | `RAG_MAX_CONTEXT_CHARS` | 12000 |
 | Temperature | `OLLAMA_TEMPERATURE` | 0.1 |
@@ -174,6 +177,9 @@ All settings are in `raglib/config.py`. Each one can be set with an environment 
 | Word list | `RAG_USE_WORD_LIST` | false |
 | Word-overlap bonus | `RAG_USE_KEYWORD_BONUS` | false |
 | Bonus weight | `RAG_KEYWORD_WEIGHT` | 0.25 |
+
+Cross-encoder reranking is enabled by default. Disable it for a command with
+`--no-cross-encoder`, or set `RAG_USE_CROSS_ENCODER=false` in `.env`.
 
 ### Baseline and optional search changes
 

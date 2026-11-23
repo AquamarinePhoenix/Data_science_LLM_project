@@ -1,5 +1,23 @@
 [
   {
+    "original_query": "suserga",
+    "translated_query": "gets sick",
+    "keyword_mapped_en": "sick leave",
+    "keyword_mapped_lt": "liginėsios atostogos"
+  },
+  {
+    "original_query": "office",
+    "translated_query": "office",
+    "keyword_mapped_en": "workplace",
+    "keyword_mapped_lt": "darbo vieta"
+  },
+  {
+    "original_query": "rules with animals in the office",
+    "translated_query": "rules with animals in the office",
+    "keyword_mapped_en": "workplace regulations",
+    "keyword_mapped_lt": "darbo vietos taisyklės"
+  },
+  {
     "original_query": "gender pay gap",
     "translated_query": "gender pay gap",
     "keyword_mapped_en": "equal pay for equal work",

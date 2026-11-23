@@ -128,6 +128,7 @@ def make_settings_from_arguments(args: argparse.Namespace, needs_answer_model: b
         valid_from=args.valid_from,
         use_word_list=args.word_list,
         use_keyword_bonus=args.keyword_bonus,
+        use_cross_encoder=getattr(args, "use_cross_encoder", None),
         document_language=getattr(args, "document_language", None),
     )
     installed = list_installed_models()
@@ -436,6 +437,20 @@ def add_search_arguments(parser: argparse.ArgumentParser) -> None:
         default=None,
         help="add a word-overlap bonus (off by default)",
     )
+    cross_encoder = parser.add_mutually_exclusive_group()
+    cross_encoder.add_argument(
+        "--cross-encoder",
+        dest="use_cross_encoder",
+        action="store_true",
+        default=None,
+        help="enable cross-encoder reranking (on by default)",
+    )
+    cross_encoder.add_argument(
+        "--no-cross-encoder",
+        dest="use_cross_encoder",
+        action="store_false",
+        help="disable cross-encoder reranking",
+    )
 
 
 def set_command_defaults(
@@ -450,6 +465,7 @@ def set_command_defaults(
         valid_from=None,
         word_list=None,
         keyword_bonus=None,
+        use_cross_encoder=None,
         document_language=None,
     )
 

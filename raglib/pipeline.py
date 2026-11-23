@@ -73,6 +73,7 @@ def make_run_settings(
     valid_from: str | None = None,
     use_word_list: bool | None = None,
     use_keyword_bonus: bool | None = None,
+    use_cross_encoder: bool | None = None,
     document_language: str | None = None,
 ) -> dict:
     """Fill every missing choice from config. The steps never read models from config."""
@@ -86,6 +87,8 @@ def make_run_settings(
         use_word_list = config.USE_WORD_LIST
     if use_keyword_bonus is None:
         use_keyword_bonus = config.USE_KEYWORD_BONUS
+    if use_cross_encoder is None:
+        use_cross_encoder = config.USE_CROSS_ENCODER
     if document_language is None:
         document_language = config.DOCUMENT_LANGUAGE
     if document_language not in {"lt", "en"}:
@@ -97,6 +100,7 @@ def make_run_settings(
         "valid_from": valid_from,
         "use_word_list": use_word_list,
         "use_keyword_bonus": use_keyword_bonus,
+        "use_cross_encoder": use_cross_encoder,
         "document_language": document_language,
     }
 
@@ -229,6 +233,7 @@ def search_with_settings(
         valid_from=run_settings["valid_from"],
         use_word_list=run_settings["use_word_list"],
         use_keyword_bonus=run_settings["use_keyword_bonus"],
+        use_cross_encoder=run_settings["use_cross_encoder"],
     )
 
 
@@ -291,7 +296,9 @@ def make_record(
     """Everything about one question, so runs with different models can be compared later."""
     embedding_model = run_settings["embedding_model"]
     retrieval_settings = search_settings(
-        run_settings["use_word_list"], run_settings["use_keyword_bonus"]
+        run_settings["use_word_list"],
+        run_settings["use_keyword_bonus"],
+        run_settings["use_cross_encoder"],
     )
     retrieval_settings["top_embedding_score"] = top_embedding_similarity(retrieved)
     retrieval_settings["low_similarity"] = retrieval_is_low_confidence(retrieved)
@@ -333,6 +340,7 @@ def make_record(
             "embedding_instruction": embedding_instruction,
             "use_word_list": run_settings["use_word_list"],
             "use_keyword_bonus": run_settings["use_keyword_bonus"],
+            "use_cross_encoder": run_settings["use_cross_encoder"],
         },
         "tokens": count_tokens(checked_result["ollama_response"]),
         "answer_output": answer_output_stats(checked_result["answer"]),

@@ -71,6 +71,17 @@ RAG_MIN_VECTOR_SIMILARITY = bounded_float_env(
     -1.0,
     1.0,
 )
+USE_CROSS_ENCODER = os.getenv("RAG_USE_CROSS_ENCODER", "true").lower() == "true"
+CROSS_ENCODER_MODEL = os.getenv(
+    "RAG_CROSS_ENCODER_MODEL",
+    "cross-encoder/ms-marco-MiniLM-L-6-v2",
+)
+CROSS_ENCODER_CANDIDATES = bounded_int_env(
+    "RAG_CROSS_ENCODER_CANDIDATES",
+    20,
+    1,
+    100,
+)
 
 # The baseline is plain embedding search. These two optional changes are off by default
 # and are only switched on to compare them with the baseline.

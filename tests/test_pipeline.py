@@ -89,19 +89,21 @@ def test_make_run_settings_fills_defaults_from_config(monkeypatch):
     assert settings["embedding_model"] == config.EMBEDDING_MODEL
     assert settings["use_word_list"] == config.USE_WORD_LIST
     assert settings["use_keyword_bonus"] == config.USE_KEYWORD_BONUS
+    assert settings["use_cross_encoder"] == config.USE_CROSS_ENCODER
     assert settings["valid_from"] is None
 
 
 def test_make_run_settings_keeps_given_values():
     settings = make_run_settings(
         answer_model="a:1", embedding_model="e:2", valid_from="2026-06-07",
-        use_word_list=True, use_keyword_bonus=True,
+        use_word_list=True, use_keyword_bonus=True, use_cross_encoder=False,
     )
     assert settings["answer_model"] == "a:1"
     assert settings["embedding_model"] == "e:2"
     assert settings["valid_from"] == "2026-06-07"
     assert settings["use_word_list"] is True
     assert settings["use_keyword_bonus"] is True
+    assert settings["use_cross_encoder"] is False
 
 
 def test_make_run_settings_adds_latest_to_bare_model_names():
