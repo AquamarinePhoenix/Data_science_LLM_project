@@ -100,11 +100,13 @@ python main.py ask "How long is paternity leave for a father?"
 python main.py ask "Koks yra maksimalus išbandymo terminas?"
 python main.py chat               # several questions in a row
 python main.py examples           # run examples/questions.json, save results
+python main.py compare-summary    # the same 15 English questions, without then with the summary
 python main.py retrieve           # search only, no answer model, hit@5 per language
 python main.py keyword-mapping "I was fired without notice" --answer-model gemma4:12b
 python main.py keyword-mappings "I was fired" "I quit" "no longer available" --count 3 --answer-model gemma4:12b
 
 python main.py ask --valid-from 2026-06-07 "How long is paternity leave?"
+python main.py ask --no-summary "How long is paternity leave for a father?"
 python main.py retrieve --word-list --keyword-bonus
 python -m pytest -q               # tests, no Ollama needed
 ```
@@ -146,6 +148,30 @@ original text. Both mapped legal terms are used as search-query variants.
 - When an `ask` or `chat` query is processed, the JSON file is searched after deduplication. Matching `original_query` or `translated_query` text is replaced by `keyword_mapped_en` for English questions or `keyword_mapped_lt` for Lithuanian questions. The adjusted legal query is used for retrieval, while the original question is retained for the answer prompt and log record.
 - Gemma 4 is suitable for this JSON extraction task. The program does not require an embedding model in mapping mode.
 
+### Summary (issue #18)
+
+For an English answer we add one summary line after the quote. The line starts with
+`Meaning (not an official translation):` and explains the quoted law in simple
+everyday English for someone with no legal knowledge. We keep it to 15 to 60 words,
+which is short enough to read quickly but usually long enough to explain the rule.
+Lithuanian answers have no summary for now.
+
+- The summary is on by default. We switch it off with `--no-summary` (`ask`, `chat`,
+  `examples`) or with `RAG_USE_SUMMARY=false`. In that case the answer model is not
+  asked for the line and the quote check does not add one.
+- We check the length but never force it. Every answer prints a line such as
+  `Summary: 34 words, ok (limit 15-60 words)`, and the record in
+  `logs/qa_log.jsonl` stores `summary` with `words` and `status`. The status is `ok`,
+  `too short`, `too long`, `missing`, `no quote` (a "not found" answer has nothing to
+  explain), `not needed` (Lithuanian answer) or `off`. The `examples` table shows the
+  same numbers.
+- For `python main.py compare-summary` we ask the 15 English example questions twice,
+  first without and then with the summary. The command prints a table with the right
+  article cited, answer words, summary words and status, and time for each question,
+  and adds totals below it. It saves both answers and the totals to
+  `logs/summary_comparison_<time>.json`. Like `examples`, it skips the keyword
+  mapping step, so both runs search in the same way.
+
 ### Settings
 
 All settings are in `raglib/config.py`. Each one can be set with an environment variable or a `.env` file.
@@ -177,6 +203,8 @@ All settings are in `raglib/config.py`. Each one can be set with an environment 
 | Word list | `RAG_USE_WORD_LIST` | false |
 | Word-overlap bonus | `RAG_USE_KEYWORD_BONUS` | false |
 | Bonus weight | `RAG_KEYWORD_WEIGHT` | 0.25 |
+| Plain-English summary for English answers | `RAG_USE_SUMMARY` | true |
+| Summary length limits (words) | `RAG_SUMMARY_MIN_WORDS`, `RAG_SUMMARY_MAX_WORDS` | 15, 60 |
 
 Cross-encoder reranking is enabled by default. Disable it for a command with
 `--no-cross-encoder`, or set `RAG_USE_CROSS_ENCODER=false` in `.env`.
@@ -249,7 +277,7 @@ The optional changes help a little on the 19 questions but not in the earlier ch
 
 **Language of the answer.** We detect the language from function words, not from single letters. An English question that quotes a Lithuanian term (`What is 'išeitinė išmoka'?`) is answered in English. When it is unclear, the answer is in English.
 
-**Quotes as evidence.** The quote is copied exactly from the law file, so it is in Lithuanian. For an English answer, a line starting `Meaning (not an official translation):` follows. The printed answer shows `[verified]` or `[NOT VERIFIED]` for each quote.
+**Quotes as evidence.** The quote is copied exactly from the law file, so it is in Lithuanian. For an English answer, the summary line starting `Meaning (not an official translation):` follows the quote (see Summary above). The printed answer shows `[verified]` or `[NOT VERIFIED]` for each quote.
 
 **Known data problems handled.**
 
@@ -281,13 +309,14 @@ Data_science_LLM_project/
 |   |-- search.py        # retrieval, word list, bonus
 |   |-- answer.py        # prompt and answer model
 |   |-- quotes.py        # quote check
+|   |-- summary.py       # the Meaning line and its word count
 |   |-- models.py        # installed model lists, menu choice, ":latest"
 |   |-- ollama_client.py # Ollama HTTP calls
 |   |-- log.py           # logging
 |   `-- config.py        # settings
-|-- tests/               # 268 tests, no Ollama needed
+|-- tests/               # 368 tests, no Ollama needed
 |-- index/<model>/       # generated, in .gitignore
-`-- logs/                # qa_log.jsonl, examples_*.json, retrieval_*.json
+`-- logs/                # qa_log.jsonl, examples_*.json, retrieval_*.json, summary_comparison_*.json
 ```
 
 `logs/run_log.txt` is ignored by git. The other logs stay in the project because the course needs saved outputs. `logs/qa_log.jsonl` is the file for the later evaluation.

@@ -37,7 +37,7 @@ def fake_retrieved():
     ]
 
 
-def fake_answer(question, retrieved, version, answer_model):
+def fake_answer(question, retrieved, version, answer_model, use_summary=True):
     return {
         "answer": "Three months",
         "language": "en",
@@ -48,7 +48,7 @@ def fake_answer(question, retrieved, version, answer_model):
     }
 
 
-def fake_check_quotes(question, answer_result, answer_model):
+def fake_check_quotes(question, answer_result, answer_model, use_summary=True):
     return {
         **answer_result,
         "answer": "Three months [36]",
@@ -287,7 +287,10 @@ def test_mark_used_passages_returns_new_dicts_and_leaves_the_input_alone():
 
 @pytest.fixture
 def ask_setup(monkeypatch):
-    calls = {"search": [], "search_questions": [], "search_kwargs": [], "answer": [], "checked": [], "appended": []}
+    calls = {
+        "search": [], "search_questions": [], "search_kwargs": [], "answer": [], "checked": [],
+        "appended": [], "answer_summary": [], "checked_summary": [],
+    }
 
     def fake_search(question, metadata, embeddings, embedding_model, **kwargs):
         calls["search"].append(embedding_model)
@@ -295,12 +298,14 @@ def ask_setup(monkeypatch):
         calls["search_kwargs"].append(kwargs)
         return VERSION, fake_retrieved(), ["query one"]
 
-    def recording_answer(question, retrieved, version, answer_model):
+    def recording_answer(question, retrieved, version, answer_model, use_summary=True):
         calls["answer"].append(answer_model)
+        calls["answer_summary"].append(use_summary)
         return fake_answer(question, retrieved, version, answer_model)
 
-    def recording_check(question, answer_result, answer_model):
+    def recording_check(question, answer_result, answer_model, use_summary=True):
         calls["checked"].append(answer_model)
+        calls["checked_summary"].append(use_summary)
         return fake_check_quotes(question, answer_result, answer_model)
 
     monkeypatch.setattr(pipeline, "search", fake_search)
@@ -356,7 +361,7 @@ def test_ask_question_skips_answer_model_below_similarity_threshold(
     monkeypatch.setattr(
         pipeline,
         "check_quotes",
-        lambda question, answer_result, answer_model: {
+        lambda question, answer_result, answer_model, use_summary=True: {
             **answer_result,
             "quotes": [],
         },
@@ -600,6 +605,7 @@ def fake_examples_run(monkeypatch):
             "language": "en",
             "expected_articles": expected_articles,
             "retrieved": fake_retrieved(),
+            "summary": {"words": 20, "status": "ok", "min_words": 15, "max_words": 60},
         }
 
     monkeypatch.setattr(pipeline, "ask_question", fake_ask)
@@ -639,3 +645,212 @@ def test_run_examples_prints_a_summary_with_a_hit_column(examples_setup, fake_ex
     assert "Summary" in out
     assert "q1" in out
     assert "yes" in out and "no" in out
+
+
+# summary switch (issue #18)
+
+def test_make_run_settings_takes_the_summary_switch_from_config(monkeypatch):
+    monkeypatch.setattr(config, "USE_SUMMARY", True)
+    assert make_run_settings()["use_summary"] is True
+    monkeypatch.setattr(config, "USE_SUMMARY", False)
+    assert make_run_settings()["use_summary"] is False
+
+
+def test_make_run_settings_keeps_a_given_summary_switch(monkeypatch):
+    monkeypatch.setattr(config, "USE_SUMMARY", True)
+    assert make_run_settings(use_summary=False)["use_summary"] is False
+
+
+def test_ask_question_passes_the_summary_switch_to_answer_and_quote_check(ask_setup):
+    ask_question("How long?", make_run_settings(use_summary=False), METADATA, np.zeros((2, 2)))
+    ask_question("How long?", make_run_settings(use_summary=True), METADATA, np.zeros((2, 2)))
+    assert ask_setup["answer_summary"] == [False, True]
+    assert ask_setup["checked_summary"] == [False, True]
+
+
+def test_ask_question_record_has_the_summary_check_and_its_settings(ask_setup, monkeypatch):
+    monkeypatch.setattr(config, "SUMMARY_MIN_WORDS", 15)
+    monkeypatch.setattr(config, "SUMMARY_MAX_WORDS", 60)
+    record = ask_question("How long?", make_run_settings(use_summary=True), METADATA, np.zeros((2, 2)))
+    assert record["summary"] == {"words": None, "status": "missing", "min_words": 15, "max_words": 60}
+    assert record["settings"]["use_summary"] is True
+    assert record["settings"]["summary_min_words"] == 15
+    assert record["settings"]["summary_max_words"] == 60
+
+
+def test_ask_question_record_marks_the_summary_off(ask_setup):
+    record = ask_question("How long?", make_run_settings(use_summary=False), METADATA, np.zeros((2, 2)))
+    assert record["summary"]["status"] == "off"
+    assert record["settings"]["use_summary"] is False
+
+
+# summary comparison (issue #18)
+
+MEANING = config.SUMMARY_LABEL
+
+
+def comparison_record(question_id, expected_articles, use_summary):
+    """A small fake record.
+
+    q1 cites the right article [36]; every other question cites [37].
+    With the summary, q2's summary is "too long" (70 words), the others are "ok" (20 words).
+    Answers have 10 words without and 30 with the summary, and take 10 s and 12 s.
+    """
+    cited = "36" if question_id == "q1" else "37"
+    answer = f"Thirty days [{cited}]."
+    summary = {"words": None, "status": "off", "min_words": 15, "max_words": 60}
+    if use_summary:
+        answer += f"\n{MEANING} " + " ".join(["word"] * 20)
+        summary = {"words": 20, "status": "ok", "min_words": 15, "max_words": 60}
+        if question_id == "q2":
+            summary = {"words": 70, "status": "too long", "min_words": 15, "max_words": 60}
+    return {
+        "question_id": question_id,
+        "language": "en",
+        "expected_articles": expected_articles,
+        "answer": answer,
+        "quotes": [{"article": cited, "quote": "x", "verified": True, "added_by_program": False}],
+        "answer_output": {"words": 30 if use_summary else 10},
+        "elapsed_seconds": 12.0 if use_summary else 10.0,
+        "summary": summary,
+    }
+
+
+@pytest.fixture
+def fake_comparison_run(monkeypatch):
+    asked = []
+
+    def fake_ask(question, run_settings, metadata, embeddings, mode="ask",
+                 question_id=None, expected_articles=None):
+        asked.append((question_id, run_settings["use_summary"], mode))
+        return comparison_record(question_id, expected_articles, run_settings["use_summary"])
+
+    monkeypatch.setattr(pipeline, "ask_question", fake_ask)
+    return asked
+
+
+def test_english_examples_keeps_only_english_questions():
+    assert [example["id"] for example in pipeline.english_examples(QUESTIONS)] == ["q1", "q2"]
+
+
+def test_make_comparison_side_marks_a_wrong_article():
+    side = pipeline.make_comparison_side(comparison_record("q2", ["99"], True))
+    assert side["cited"] == ["37"]
+    assert side["right_article"] is False
+
+
+def test_make_comparison_side_has_no_right_article_when_the_code_has_no_answer():
+    side = pipeline.make_comparison_side(comparison_record("q5", [], True))
+    assert side["right_article"] is None
+
+
+def test_make_comparison_side_keeps_what_the_table_needs():
+    side = pipeline.make_comparison_side(comparison_record("q1", ["36"], True))
+    assert side == {
+        "answer": comparison_record("q1", ["36"], True)["answer"],
+        "cited": ["36"],
+        "right_article": True,
+        "answer_words": 30,
+        "verified_quotes": 1,
+        "seconds": 12.0,
+        "summary_words": 20,
+        "summary_status": "ok",
+    }
+
+
+def test_make_comparison_row_puts_both_answers_side_by_side():
+    example = {"id": "q1", "question": "A?", "expected_articles": ["36"]}
+    row = pipeline.make_comparison_row(
+        example,
+        comparison_record("q1", ["36"], False),
+        comparison_record("q1", ["36"], True),
+    )
+    assert row["id"] == "q1"
+    assert row["question"] == "A?"
+    assert row["expected_articles"] == ["36"]
+    assert row["without_summary"]["summary_status"] == "off"
+    assert row["with_summary"]["summary_status"] == "ok"
+    assert row["without_summary"]["answer"] == "Thirty days [36]."
+    assert MEANING in row["with_summary"]["answer"]
+
+
+def test_count_comparison_totals_counts_right_articles_statuses_and_averages():
+    rows = []
+    for question_id, expected in (("q1", ["36"]), ("q2", ["99"]), ("q5", [])):
+        example = {"id": question_id, "question": "?", "expected_articles": expected}
+        rows.append(pipeline.make_comparison_row(
+            example,
+            comparison_record(question_id, expected, False),
+            comparison_record(question_id, expected, True),
+        ))
+    totals = pipeline.count_comparison_totals(rows)
+    assert totals["questions"] == 3
+    assert totals["answerable"] == 2
+    assert totals["right_article"] == {"without_summary": 1, "with_summary": 1}
+    assert totals["summary_status"] == {"ok": 2, "too long": 1}
+    assert totals["average_answer_words"] == {"without_summary": 10.0, "with_summary": 30.0}
+    assert totals["average_seconds"] == {"without_summary": 10.0, "with_summary": 12.0}
+
+
+def test_run_summary_comparison_asks_each_english_question_without_then_with(
+    examples_setup, fake_comparison_run
+):
+    pipeline.run_summary_comparison(make_run_settings())
+    assert fake_comparison_run == [
+        ("q1", False, "summary-comparison"),
+        ("q1", True, "summary-comparison"),
+        ("q2", False, "summary-comparison"),
+        ("q2", True, "summary-comparison"),
+    ]
+
+
+def test_run_summary_comparison_leaves_the_given_settings_alone(examples_setup, fake_comparison_run):
+    settings = make_run_settings(use_summary=True)
+    pipeline.run_summary_comparison(settings)
+    assert settings["use_summary"] is True
+
+
+def test_run_summary_comparison_saves_rows_totals_and_models(examples_setup, fake_comparison_run):
+    pipeline.run_summary_comparison(make_run_settings(answer_model="a:1", embedding_model="e:2"))
+    data = examples_setup["data"]
+    assert examples_setup["name"] == "summary_comparison"
+    assert data["models"] == {"answer": "a:1", "embedding": "e:2"}
+    assert data["summary_limits"] == {"min_words": config.SUMMARY_MIN_WORDS, "max_words": config.SUMMARY_MAX_WORDS}
+    assert [row["id"] for row in data["rows"]] == ["q1", "q2"]
+    assert data["totals"]["right_article"] == {"without_summary": 1, "with_summary": 1}
+
+
+def test_run_summary_comparison_prints_the_table_and_returns_the_saved_path(
+    examples_setup, fake_comparison_run, tmp_path, capsys
+):
+    path = pipeline.run_summary_comparison(make_run_settings())
+    out = capsys.readouterr().out
+    assert path == tmp_path / "summary_comparison_x.json"
+    assert str(path) in out
+    assert "q1" in out and "q2" in out
+    assert "too long" in out
+    assert "Right article" in out
+
+
+def test_ask_question_record_says_no_quote_when_the_answer_has_none(ask_setup, monkeypatch):
+    def check_without_quotes(question, answer_result, answer_model, use_summary=True):
+        return {**answer_result, "answer": "The answer was not found.", "quotes": []}
+
+    monkeypatch.setattr(pipeline, "check_quotes", check_without_quotes)
+    record = ask_question("How long?", make_run_settings(use_summary=True), METADATA, np.zeros((2, 2)))
+    assert record["summary"]["status"] == "no quote"
+
+
+def test_average_is_rounded_to_one_decimal_and_zero_for_no_numbers():
+    assert pipeline.average([1, 2, 2]) == 1.7
+    assert pipeline.average([]) == 0.0
+
+
+def test_summary_column_shows_words_and_status_or_only_the_status():
+    assert pipeline.summary_column({"words": 34, "status": "ok"}) == "34 ok"
+    assert pipeline.summary_column({"words": None, "status": "no quote"}) == "no quote"
+
+
+def test_run_examples_prints_the_summary_status_of_each_answer(examples_setup, fake_examples_run, capsys):
+    pipeline.run_examples(make_run_settings())
+    assert "20 ok" in capsys.readouterr().out

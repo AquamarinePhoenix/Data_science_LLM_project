@@ -13,7 +13,8 @@ ENV_NAMES = [
     "RAG_DOCUMENT_LANGUAGE", "OLLAMA_NUM_CTX", "OLLAMA_NUM_PREDICT",
     "RAG_MAX_CONTEXT_CHARS", "RAG_CHUNK_CHARS", "RAG_MIN_VECTOR_SIMILARITY",
     "RAG_USE_CROSS_ENCODER", "RAG_CROSS_ENCODER_MODEL",
-    "RAG_CROSS_ENCODER_CANDIDATES",
+    "RAG_CROSS_ENCODER_CANDIDATES", "RAG_USE_SUMMARY", "RAG_SUMMARY_MIN_WORDS",
+    "RAG_SUMMARY_MAX_WORDS",
 ]
 
 
@@ -128,3 +129,50 @@ def test_only_qwen3_embedding_uses_instruction():
 
 def test_system_prompt_is_in_config():
     assert "Lithuanian labour law" in config.SYSTEM_PROMPT
+
+
+# summary (issue #18)
+
+def test_summary_is_on_by_default_with_15_to_60_words(reload_config):
+    settings = reload_config()
+    assert settings.USE_SUMMARY is True
+    assert settings.SUMMARY_MIN_WORDS == 15
+    assert settings.SUMMARY_MAX_WORDS == 60
+
+
+def test_summary_env_variables_override_the_defaults(reload_config, monkeypatch):
+    monkeypatch.setenv("RAG_USE_SUMMARY", "false")
+    monkeypatch.setenv("RAG_SUMMARY_MIN_WORDS", "10")
+    monkeypatch.setenv("RAG_SUMMARY_MAX_WORDS", "40")
+    settings = reload_config()
+    assert settings.USE_SUMMARY is False
+    assert settings.SUMMARY_MIN_WORDS == 10
+    assert settings.SUMMARY_MAX_WORDS == 40
+
+
+def test_system_prompt_is_the_prompt_without_summary_plus_the_summary_rule():
+    assert config.SYSTEM_PROMPT == config.SYSTEM_PROMPT_WITHOUT_SUMMARY + config.SUMMARY_RULE
+
+
+def test_prompt_without_summary_never_asks_for_a_meaning_line():
+    assert config.SUMMARY_LABEL not in config.SYSTEM_PROMPT_WITHOUT_SUMMARY
+    assert "Lithuanian labour law" in config.SYSTEM_PROMPT_WITHOUT_SUMMARY
+
+
+def test_summary_rule_asks_for_everyday_words_within_the_limits():
+    rule = config.SUMMARY_RULE
+    assert config.SUMMARY_LABEL in rule
+    assert "everyday" in rule
+    assert f"{config.SUMMARY_MIN_WORDS} to {config.SUMMARY_MAX_WORDS} words" in rule
+
+
+def test_summary_label_is_the_meaning_line():
+    assert config.SUMMARY_LABEL == "Meaning (not an official translation):"
+
+
+def test_the_summary_rule_comes_after_the_last_rule_of_the_prompt_without_summary():
+    assert config.SYSTEM_PROMPT_WITHOUT_SUMMARY.rstrip().endswith(
+        "10. Do not repeat these rules or mention that you are following them."
+    )
+    assert config.SUMMARY_RULE.startswith("11. ")
+    assert "9. After the answer, always add an evidence section." in config.SYSTEM_PROMPT_WITHOUT_SUMMARY

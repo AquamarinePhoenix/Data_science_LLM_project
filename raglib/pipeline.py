@@ -2,6 +2,7 @@
 
 Build the index: 1. read law files -> 2. split into passages -> 3. embed -> 4. save index.
 Ask a question:  1. search -> 2. ask the answer model -> 3. check quotes -> 4. save record.
+Summary comparison: the English example questions, first without and then with the summary.
 """
 
 from __future__ import annotations
@@ -29,13 +30,14 @@ from raglib.keyword_mapping import (
 )
 from raglib.models import full_model_name
 from raglib.ollama_client import embed_texts, uses_instruction
-from raglib.quotes import check_quotes
+from raglib.quotes import check_quotes, cited_articles
 from raglib.search import (
     retrieval_is_low_confidence,
     search,
     search_settings,
     top_embedding_similarity,
 )
+from raglib.summary import check_summary
 
 T = TypeVar("T")
 
@@ -75,6 +77,7 @@ def make_run_settings(
     use_keyword_bonus: bool | None = None,
     use_cross_encoder: bool | None = None,
     document_language: str | None = None,
+    use_summary: bool | None = None,
 ) -> dict:
     """Fill every missing choice from config. The steps never read models from config."""
     if answer_model is None:
@@ -93,6 +96,8 @@ def make_run_settings(
         document_language = config.DOCUMENT_LANGUAGE
     if document_language not in {"lt", "en"}:
         raise ValueError("document_language must be 'lt' or 'en'.")
+    if use_summary is None:
+        use_summary = config.USE_SUMMARY
 
     return {
         "answer_model": full_model_name(answer_model),
@@ -102,6 +107,7 @@ def make_run_settings(
         "use_keyword_bonus": use_keyword_bonus,
         "use_cross_encoder": use_cross_encoder,
         "document_language": document_language,
+        "use_summary": use_summary,
     }
 
 
@@ -341,9 +347,18 @@ def make_record(
             "use_word_list": run_settings["use_word_list"],
             "use_keyword_bonus": run_settings["use_keyword_bonus"],
             "use_cross_encoder": run_settings["use_cross_encoder"],
+            "use_summary": run_settings["use_summary"],
+            "summary_min_words": config.SUMMARY_MIN_WORDS,
+            "summary_max_words": config.SUMMARY_MAX_WORDS,
         },
         "tokens": count_tokens(checked_result["ollama_response"]),
         "answer_output": answer_output_stats(checked_result["answer"]),
+        "summary": check_summary(
+            checked_result["answer"],
+            checked_result["language"],
+            run_settings["use_summary"],
+            has_quote=len(checked_result["quotes"]) > 0,
+        ),
         "original_answer": checked_result.get("original_answer", checked_result["answer"]),
         "elapsed_seconds": round(elapsed_seconds, 2),
         "index_created_at": metadata["created_at"],
@@ -364,6 +379,7 @@ def ask_question(
     run_id = create_run_id()
     write_to_log(f"Question: {question}", run_id)
     answer_model = run_settings["answer_model"]
+    use_summary = run_settings["use_summary"]
     started = time.perf_counter()
     search_query = question
 
@@ -439,13 +455,13 @@ def ask_question(
     else:
         answer_result = run_stage(
             "3. Ask the answer model",
-            lambda: ask_answer_model(question, retrieved, version, answer_model),
+            lambda: ask_answer_model(question, retrieved, version, answer_model, use_summary),
             run_id,
         )
     write_answer_to_log("Generated answer", answer_result["answer"], run_id)
     checked_result = run_stage(
         "4. Check quotes",
-        lambda: check_quotes(question, answer_result, answer_model),
+        lambda: check_quotes(question, answer_result, answer_model, use_summary),
         run_id,
     )
     write_answer_to_log("Final answer", checked_result["answer"], run_id)
@@ -502,9 +518,16 @@ def hit_text(hit: bool | None) -> str:
     return "no"
 
 
+def summary_column(summary: dict) -> str:
+    """Text for the summary column, for example "34 ok" or "no quote"."""
+    if summary["words"] is None:
+        return summary["status"]
+    return f"{summary['words']} {summary['status']}"
+
+
 def print_examples_summary(records: list[dict]) -> None:
     print("\nSummary")
-    print(f"{'id':<5} {'lang':<5} {'expected':<12} {'retrieved':<24} {'hit':<5}")
+    print(f"{'id':<5} {'lang':<5} {'expected':<12} {'retrieved':<24} {'hit':<5} {'summary':<16}")
     for record in records:
         expected = record["expected_articles"]
         retrieved = unique_articles(record["retrieved"])
@@ -512,7 +535,8 @@ def print_examples_summary(records: list[dict]) -> None:
         print(
             f"{record['question_id']:<5} {record['language']:<5} "
             f"{', '.join(expected) or 'none':<12} "
-            f"{', '.join(retrieved) or 'none':<24} {hit:<5}"
+            f"{', '.join(retrieved) or 'none':<24} {hit:<5} "
+            f"{summary_column(record['summary']):<16}"
         )
 
 
@@ -558,6 +582,212 @@ def run_examples(run_settings: dict) -> Path:
         "results": records,
     }
     path = save_results("examples", data)
+    print(f"\nAll results are in {path}")
+    return path
+
+
+# --- Summary comparison (issue #18): the English questions without and with the summary ---
+
+def english_examples(examples: list[dict]) -> list[dict]:
+    """Keep the English questions, because the summary is only for English answers."""
+    english = []
+    for example in examples:
+        if example["language"] == "en":
+            english.append(example)
+    return english
+
+
+def make_comparison_side(record: dict) -> dict:
+    """Take the few numbers we compare from one answer."""
+    cited = cited_articles(record["answer"])
+    verified = 0
+    for quote in record["quotes"]:
+        if quote["verified"]:
+            verified += 1
+    return {
+        "answer": record["answer"],
+        "cited": cited,
+        # None means that the Code has no answer to this question.
+        "right_article": is_hit(record["expected_articles"], cited),
+        "answer_words": record["answer_output"]["words"],
+        "verified_quotes": verified,
+        "seconds": record["elapsed_seconds"],
+        "summary_words": record["summary"]["words"],
+        "summary_status": record["summary"]["status"],
+    }
+
+
+def make_comparison_row(example: dict, without_summary: dict, with_summary: dict) -> dict:
+    return {
+        "id": example["id"],
+        "question": example["question"],
+        "expected_articles": example["expected_articles"],
+        "without_summary": make_comparison_side(without_summary),
+        "with_summary": make_comparison_side(with_summary),
+    }
+
+
+def average(numbers: list[float]) -> float:
+    """The mean with one decimal place, or 0.0 for an empty list."""
+    if not numbers:
+        return 0.0
+    return round(sum(numbers) / len(numbers), 1)
+
+
+def count_summary_statuses(rows: list[dict]) -> dict:
+    """Count the status of the with-summary answers; the other side has no summary."""
+    counts = {}
+    for row in rows:
+        status = row["with_summary"]["summary_status"]
+        counts[status] = counts.get(status, 0) + 1
+    return counts
+
+
+def count_comparison_totals(rows: list[dict]) -> dict:
+    """Add up both sides for the totals under the table."""
+    totals = {
+        "questions": len(rows),
+        "answerable": 0,
+        "right_article": {},
+        "summary_status": count_summary_statuses(rows),
+        "average_answer_words": {},
+        "average_seconds": {},
+    }
+    for row in rows:
+        if row["expected_articles"]:
+            totals["answerable"] += 1
+
+    for side in ("without_summary", "with_summary"):
+        right_articles = 0
+        words = []
+        seconds = []
+        for row in rows:
+            if row[side]["right_article"]:
+                right_articles += 1
+            words.append(row[side]["answer_words"])
+            seconds.append(row[side]["seconds"])
+        totals["right_article"][side] = right_articles
+        totals["average_answer_words"][side] = average(words)
+        totals["average_seconds"][side] = average(seconds)
+    return totals
+
+
+def print_comparison_table(rows: list[dict]) -> None:
+    """Print one line per question, with the two answers side by side."""
+    print("\nSummary comparison (without summary -> with summary)")
+    print(
+        f"{'id':<5} {'expected':<10} {'right article':<14} {'answer words':<14} "
+        f"{'summary':<16} {'seconds':<14}"
+    )
+    for row in rows:
+        without = row["without_summary"]
+        with_summary = row["with_summary"]
+        expected = ", ".join(row["expected_articles"]) or "none"
+        right_without = hit_text(without["right_article"])
+        right_with = hit_text(with_summary["right_article"])
+        right_article = f"{right_without} -> {right_with}"
+        answer_words = f"{without['answer_words']} -> {with_summary['answer_words']}"
+        summary = summary_column(
+            {"words": with_summary["summary_words"], "status": with_summary["summary_status"]}
+        )
+        seconds = f"{without['seconds']} -> {with_summary['seconds']}"
+        print(
+            f"{row['id']:<5} {expected:<10} {right_article:<14} {answer_words:<14} "
+            f"{summary:<16} {seconds:<14}"
+        )
+
+
+def print_comparison_totals(totals: dict) -> None:
+    answerable = totals["answerable"]
+    right_article = totals["right_article"]
+    average_words = totals["average_answer_words"]
+    average_seconds = totals["average_seconds"]
+
+    status_parts = []
+    for status, count in totals["summary_status"].items():
+        status_parts.append(f"{status} {count}")
+    status_text = ", ".join(status_parts)
+
+    print()
+    print(
+        f"Right article cited: {right_article['without_summary']}/{answerable} without, "
+        f"{right_article['with_summary']}/{answerable} with the summary"
+    )
+    print(f"Summary length ({config.SUMMARY_MIN_WORDS}-{config.SUMMARY_MAX_WORDS} words): {status_text}")
+    print(
+        f"Average answer words: {average_words['without_summary']} without, "
+        f"{average_words['with_summary']} with"
+    )
+    print(
+        f"Average time: {average_seconds['without_summary']} s without, "
+        f"{average_seconds['with_summary']} s with"
+    )
+
+
+def run_summary_comparison(run_settings: dict) -> Path:
+    """Ask every English example question without and then with the summary, and save both."""
+    run_id = create_run_id()
+    examples = english_examples(read_example_questions())
+    metadata, embeddings = run_stage(
+        "Load index",
+        lambda: load_checked_index(
+            run_settings["embedding_model"],
+            run_settings["document_language"],
+        ),
+        run_id,
+    )
+
+    # Copies, so the settings the caller gave stay as they were.
+    settings_without = dict(run_settings)
+    settings_without["use_summary"] = False
+    settings_with = dict(run_settings)
+    settings_with["use_summary"] = True
+
+    rows = []
+    for example in examples:
+        write_to_log(f"Summary comparison {example['id']}: {example['question']}", run_id)
+        without = ask_question(
+            example["question"],
+            settings_without,
+            metadata,
+            embeddings,
+            mode="summary-comparison",
+            question_id=example["id"],
+            expected_articles=example["expected_articles"],
+        )
+        with_summary = ask_question(
+            example["question"],
+            settings_with,
+            metadata,
+            embeddings,
+            mode="summary-comparison",
+            question_id=example["id"],
+            expected_articles=example["expected_articles"],
+        )
+        rows.append(make_comparison_row(example, without, with_summary))
+
+    totals = count_comparison_totals(rows)
+    print_comparison_table(rows)
+    print_comparison_totals(totals)
+
+    data = {
+        "created_at": timestamp_now(),
+        "models": {
+            "answer": run_settings["answer_model"],
+            "embedding": run_settings["embedding_model"],
+        },
+        "settings": search_settings(
+            run_settings["use_word_list"], run_settings["use_keyword_bonus"]
+        ),
+        "seed": config.SEED,
+        "summary_limits": {
+            "min_words": config.SUMMARY_MIN_WORDS,
+            "max_words": config.SUMMARY_MAX_WORDS,
+        },
+        "totals": totals,
+        "rows": rows,
+    }
+    path = save_results("summary_comparison", data)
     print(f"\nAll results are in {path}")
     return path
 

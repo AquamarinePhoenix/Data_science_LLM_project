@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import raglib.quotes
+from raglib import config
 from raglib.quotes import (
     add_fallback_quote,
     choose_quote,
@@ -21,9 +22,13 @@ RETRIEVED = [PASSAGE]
 class FakeGenerate:
     def __init__(self):
         self.models = []
+        self.prompts = []
+        self.systems = []
 
     def __call__(self, prompt, system, answer_model):
         self.models.append(answer_model)
+        self.prompts.append(prompt)
+        self.systems.append(system)
         return {"response": "Meaning (not an official translation): fake.", "prompt_eval_count": 10, "eval_count": 5}
 
 
@@ -241,3 +246,66 @@ def test_check_quotes_without_any_cited_article_requests_enrichment_in_english(m
     checked = raglib.quotes.check_quotes("How long?", make_answer_result(answer, "en"), "model-a")
     assert checked["answer"].startswith(answer)
     assert "Please make the question more specific" in checked["answer"]
+
+
+# summary switch and wording (issue #18)
+
+def test_explain_quote_asks_for_everyday_words_within_the_limits(monkeypatch):
+    fake = FakeGenerate()
+    monkeypatch.setattr(raglib.quotes, "generate", fake)
+    raglib.quotes.explain_quote("How long?", "36", SENTENCE, "model-b")
+    assert "everyday" in fake.prompts[0]
+    assert f"{config.SUMMARY_MIN_WORDS} to {config.SUMMARY_MAX_WORDS} words" in fake.prompts[0]
+    assert MEANING in fake.prompts[0]
+
+
+def test_fallback_without_summary_adds_no_meaning_line(monkeypatch):
+    fake = FakeGenerate()
+    monkeypatch.setattr(raglib.quotes, "generate", fake)
+    new_answer, record = add_fallback_quote(
+        "How long?", "Answer [36].", "en", RETRIEVED, "model-b", use_summary=False
+    )
+    assert MEANING not in new_answer
+    assert record["added_by_program"] is True
+    assert fake.models == []
+
+
+def test_check_quotes_without_summary_adds_no_meaning_line_to_an_english_answer(monkeypatch):
+    fake = FakeGenerate()
+    monkeypatch.setattr(raglib.quotes, "generate", fake)
+    answer = f'Three months [36].\n[36] "{SENTENCE}"'
+    checked = raglib.quotes.check_quotes(
+        "How long?", make_answer_result(answer, "en"), "model-b", use_summary=False
+    )
+    assert checked["answer"] == answer
+    assert fake.models == []
+
+
+def test_check_quotes_does_not_add_a_second_meaning_line_after_a_bold_label(monkeypatch):
+    fake = FakeGenerate()
+    monkeypatch.setattr(raglib.quotes, "generate", fake)
+    answer = f'Three months [36].\n[36] "{SENTENCE}"\n*Meaning (not an official translation)*: the father may take leave.'
+    checked = raglib.quotes.check_quotes("How long?", make_answer_result(answer, "en"), "model-b")
+    assert checked["answer"] == answer
+    assert fake.models == []
+
+
+def test_explain_quote_backup_text_is_long_enough_when_the_model_returns_nothing(monkeypatch):
+    monkeypatch.setattr(raglib.quotes, "generate", lambda prompt, system, model: {"response": ""})
+    explanation = raglib.quotes.explain_quote("How long?", "36", SENTENCE, "model-b")
+    assert explanation.startswith(MEANING)
+    words = len(explanation[len(MEANING):].split())
+    assert config.SUMMARY_MIN_WORDS <= words <= config.SUMMARY_MAX_WORDS
+
+
+def test_check_quotes_keeps_one_meaning_line_when_it_adds_its_own_quote(monkeypatch):
+    fake = FakeGenerate()
+    monkeypatch.setattr(raglib.quotes, "generate", fake)
+    answer = (
+        'Three months [36].\n[36] "Išgalvotas sakinys, kurio įstatyme nėra"\n'
+        f"{MEANING} the father may take leave for a few months."
+    )
+    checked = raglib.quotes.check_quotes("How long?", make_answer_result(answer, "en"), "model-b")
+    assert checked["quotes"][-1]["added_by_program"] is True
+    assert checked["answer"].count(MEANING) == 1
+    assert fake.models == []
