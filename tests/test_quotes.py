@@ -224,11 +224,20 @@ def test_check_quotes_adds_no_meaning_line_to_a_lithuanian_answer(monkeypatch):
     assert "not an official translation" not in checked["answer"].lower()
 
 
-def test_check_quotes_without_any_cited_article_adds_nothing(monkeypatch):
+def test_check_quotes_without_any_cited_article_requests_a_more_specific_query(monkeypatch):
     fake = FakeGenerate()
     monkeypatch.setattr(raglib.quotes, "generate", fake)
     answer = "Atsakymas nerastas pateiktuose straipsniuose."
     checked = raglib.quotes.check_quotes("Klausimas?", make_answer_result(answer, "lt"), "model-a")
-    assert checked["answer"] == answer
+    assert checked["answer"].startswith(answer)
+    assert "Patikslinkite klausimą" in checked["answer"]
     assert checked["quotes"] == []
     assert fake.models == []
+
+
+def test_check_quotes_without_any_cited_article_requests_enrichment_in_english(monkeypatch):
+    monkeypatch.setattr(raglib.quotes, "generate", FakeGenerate())
+    answer = "The exact answer was not found in the retrieved articles."
+    checked = raglib.quotes.check_quotes("How long?", make_answer_result(answer, "en"), "model-a")
+    assert checked["answer"].startswith(answer)
+    assert "Please make the question more specific" in checked["answer"]

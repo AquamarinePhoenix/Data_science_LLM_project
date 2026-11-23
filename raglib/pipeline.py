@@ -16,7 +16,7 @@ from typing import TypeVar
 import numpy as np
 
 from raglib import config
-from raglib.answer import ask_answer_model
+from raglib.answer import ask_answer_model, make_no_relevant_answer_result
 from raglib.articles import LawVersion, newest_version, read_all_laws
 from raglib.chunking import make_chunks_for_laws
 from raglib.index import build_index_command, find_index_problems, load_index, save_index
@@ -30,7 +30,12 @@ from raglib.keyword_mapping import (
 from raglib.models import full_model_name
 from raglib.ollama_client import embed_texts, uses_instruction
 from raglib.quotes import check_quotes
-from raglib.search import search, search_settings
+from raglib.search import (
+    retrieval_is_low_confidence,
+    search,
+    search_settings,
+    top_embedding_similarity,
+)
 
 T = TypeVar("T")
 
@@ -52,12 +57,23 @@ def run_stage(stage_name: str, stage_function: Callable[[], T], run_id: str) -> 
     return result
 
 
+def write_answer_to_log(label: str, answer: str, run_id: str) -> None:
+    """Write a model answer to the run log, keeping each line attributable to it."""
+    lines = answer.strip().splitlines()
+    if not lines:
+        lines = [""]
+    write_to_log(f"{label}: {lines[0]}", run_id)
+    for line in lines[1:]:
+        write_to_log(f"{label}: {line}", run_id)
+
+
 def make_run_settings(
     answer_model: str | None = None,
     embedding_model: str | None = None,
     valid_from: str | None = None,
     use_word_list: bool | None = None,
     use_keyword_bonus: bool | None = None,
+    use_cross_encoder: bool | None = None,
     document_language: str | None = None,
 ) -> dict:
     """Fill every missing choice from config. The steps never read models from config."""
@@ -71,6 +87,8 @@ def make_run_settings(
         use_word_list = config.USE_WORD_LIST
     if use_keyword_bonus is None:
         use_keyword_bonus = config.USE_KEYWORD_BONUS
+    if use_cross_encoder is None:
+        use_cross_encoder = config.USE_CROSS_ENCODER
     if document_language is None:
         document_language = config.DOCUMENT_LANGUAGE
     if document_language not in {"lt", "en"}:
@@ -82,6 +100,7 @@ def make_run_settings(
         "valid_from": valid_from,
         "use_word_list": use_word_list,
         "use_keyword_bonus": use_keyword_bonus,
+        "use_cross_encoder": use_cross_encoder,
         "document_language": document_language,
     }
 
@@ -214,6 +233,7 @@ def search_with_settings(
         valid_from=run_settings["valid_from"],
         use_word_list=run_settings["use_word_list"],
         use_keyword_bonus=run_settings["use_keyword_bonus"],
+        use_cross_encoder=run_settings["use_cross_encoder"],
     )
 
 
@@ -276,8 +296,12 @@ def make_record(
     """Everything about one question, so runs with different models can be compared later."""
     embedding_model = run_settings["embedding_model"]
     retrieval_settings = search_settings(
-        run_settings["use_word_list"], run_settings["use_keyword_bonus"]
+        run_settings["use_word_list"],
+        run_settings["use_keyword_bonus"],
+        run_settings["use_cross_encoder"],
     )
+    retrieval_settings["top_embedding_score"] = top_embedding_similarity(retrieved)
+    retrieval_settings["low_similarity"] = retrieval_is_low_confidence(retrieved)
     embedding_instruction = None
     if uses_instruction(embedding_model):
         embedding_instruction = config.EMBEDDING_INSTRUCTION
@@ -316,6 +340,7 @@ def make_record(
             "embedding_instruction": embedding_instruction,
             "use_word_list": run_settings["use_word_list"],
             "use_keyword_bonus": run_settings["use_keyword_bonus"],
+            "use_cross_encoder": run_settings["use_cross_encoder"],
         },
         "tokens": count_tokens(checked_result["ollama_response"]),
         "answer_output": answer_output_stats(checked_result["answer"]),
@@ -337,6 +362,7 @@ def ask_question(
 ) -> dict:
     """Search, ask the answer model, check its quotes, then save the full record."""
     run_id = create_run_id()
+    write_to_log(f"Question: {question}", run_id)
     answer_model = run_settings["answer_model"]
     started = time.perf_counter()
     search_query = question
@@ -398,16 +424,31 @@ def ask_question(
         lambda: search_with_settings(search_query, run_settings, metadata, embeddings),
         run_id,
     )
-    answer_result = run_stage(
-        "3. Ask the answer model",
-        lambda: ask_answer_model(question, retrieved, version, answer_model),
-        run_id,
-    )
+    if retrieval_is_low_confidence(retrieved):
+        write_to_log(
+            "Retrieval similarity is below the threshold "
+            f"{config.RAG_MIN_VECTOR_SIMILARITY:.3f}; "
+            "skipping the answer model.",
+            run_id,
+        )
+        answer_result = run_stage(
+            "3. Ask the answer model (skipped: low retrieval similarity)",
+            lambda: make_no_relevant_answer_result(question),
+            run_id,
+        )
+    else:
+        answer_result = run_stage(
+            "3. Ask the answer model",
+            lambda: ask_answer_model(question, retrieved, version, answer_model),
+            run_id,
+        )
+    write_answer_to_log("Generated answer", answer_result["answer"], run_id)
     checked_result = run_stage(
         "4. Check quotes",
         lambda: check_quotes(question, answer_result, answer_model),
         run_id,
     )
+    write_answer_to_log("Final answer", checked_result["answer"], run_id)
     elapsed_seconds = time.perf_counter() - started
 
     record = make_record(

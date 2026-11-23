@@ -89,19 +89,21 @@ def test_make_run_settings_fills_defaults_from_config(monkeypatch):
     assert settings["embedding_model"] == config.EMBEDDING_MODEL
     assert settings["use_word_list"] == config.USE_WORD_LIST
     assert settings["use_keyword_bonus"] == config.USE_KEYWORD_BONUS
+    assert settings["use_cross_encoder"] == config.USE_CROSS_ENCODER
     assert settings["valid_from"] is None
 
 
 def test_make_run_settings_keeps_given_values():
     settings = make_run_settings(
         answer_model="a:1", embedding_model="e:2", valid_from="2026-06-07",
-        use_word_list=True, use_keyword_bonus=True,
+        use_word_list=True, use_keyword_bonus=True, use_cross_encoder=False,
     )
     assert settings["answer_model"] == "a:1"
     assert settings["embedding_model"] == "e:2"
     assert settings["valid_from"] == "2026-06-07"
     assert settings["use_word_list"] is True
     assert settings["use_keyword_bonus"] is True
+    assert settings["use_cross_encoder"] is False
 
 
 def test_make_run_settings_adds_latest_to_bare_model_names():
@@ -330,6 +332,42 @@ def test_ask_question_logs_the_four_stages_in_order(ask_setup, quiet_logs):
         "1. Learn query mappings", "2. Search", "3. Ask the answer model",
         "4. Check quotes", "5. Save record",
     ]
+
+
+def test_ask_question_logs_question_and_generated_answer(ask_setup, quiet_logs):
+    ask_question("How long?", make_run_settings(), METADATA, np.zeros((2, 2)))
+    assert "Question: How long?" in quiet_logs
+    assert "Generated answer: Three months" in quiet_logs
+    assert "Final answer: Three months [36]" in quiet_logs
+
+
+def test_ask_question_skips_answer_model_below_similarity_threshold(
+    ask_setup, quiet_logs, monkeypatch
+):
+    monkeypatch.setattr(config, "RAG_MIN_VECTOR_SIMILARITY", 0.65)
+    ask_setup["answer"].clear()
+    def low_similarity_search(question, metadata, embeddings, embedding_model, **kwargs):
+        return (
+            VERSION,
+            [{"chunk_id": "36-0", "article": "36", "title": "Probation", "embedding_score": 0.64, "score": 0.64}],
+            ["query"],
+        )
+    monkeypatch.setattr(pipeline, "search", low_similarity_search)
+    monkeypatch.setattr(
+        pipeline,
+        "check_quotes",
+        lambda question, answer_result, answer_model: {
+            **answer_result,
+            "quotes": [],
+        },
+    )
+
+    record = ask_question("How long?", make_run_settings(), METADATA, np.zeros((2, 2)))
+
+    assert ask_setup["answer"] == []
+    assert "No relevant passage was found" in record["answer"]
+    assert "Please make the question more specific" in record["answer"]
+    assert record["retrieval_settings"]["low_similarity"] is True
 
 
 def test_ask_question_sends_search_flags_to_search(ask_setup):

@@ -10,6 +10,7 @@ import numpy as np
 from raglib import config
 from raglib.keyword_mapping import mapped_terms_for_query
 from raglib.ollama_client import embed_question
+from raglib.cross_encoder import rerank_results
 
 MIN_STEM_WORD_LENGTH = 4
 STEM_LENGTH = 5
@@ -81,15 +82,40 @@ def keyword_overlap(question: str, text: str) -> float:
     return len(question_stems & text_stems) / len(question_stems)
 
 
-def search_settings(use_word_list: bool, use_keyword_bonus: bool) -> dict:
+def search_settings(
+    use_word_list: bool,
+    use_keyword_bonus: bool,
+    use_cross_encoder: bool | None = None,
+) -> dict:
     """The search settings of this run, for the log."""
+    if use_cross_encoder is None:
+        use_cross_encoder = config.USE_CROSS_ENCODER
     return {
         "baseline": not use_word_list and not use_keyword_bonus,
         "word_list": use_word_list,
         "keyword_bonus": use_keyword_bonus,
         "keyword_weight": config.KEYWORD_WEIGHT if use_keyword_bonus else 0.0,
         "top_k": config.TOP_K,
+        "min_vector_similarity": config.RAG_MIN_VECTOR_SIMILARITY,
+        "cross_encoder": use_cross_encoder,
+        "cross_encoder_model": config.CROSS_ENCODER_MODEL,
+        "cross_encoder_candidates": config.CROSS_ENCODER_CANDIDATES,
     }
+
+
+def top_embedding_similarity(retrieved: list[dict]) -> float:
+    """Highest cosine similarity among the retrieved passages."""
+    if not retrieved:
+        return -1.0
+    return max(
+        float(item.get("embedding_score", item.get("score", -1.0)))
+        for item in retrieved
+    )
+
+
+def retrieval_is_low_confidence(retrieved: list[dict]) -> bool:
+    """True when no retrieved passage reaches the configured similarity threshold."""
+    return top_embedding_similarity(retrieved) < config.RAG_MIN_VECTOR_SIMILARITY
 
 
 def choose_version(metadata: dict, valid_from: str | None) -> dict:
@@ -172,6 +198,7 @@ def best_results(
                 "score": float(final_scores[position]),
                 "embedding_score": float(embedding_scores[position]),
                 "keyword_score": float(keyword_scores[position]),
+                "cross_encoder_score": None,
                 "chunk_id": chunk["chunk_id"],
                 "article": chunk["article_number"],
                 "title": chunk["title"],
@@ -195,9 +222,12 @@ def search(
     top_k: int | None = None,
     use_word_list: bool = False,
     use_keyword_bonus: bool = False,
+    use_cross_encoder: bool | None = None,
 ) -> tuple[dict, list[dict], list[str]]:
     """Return the chosen version, the best passages and the queries searched."""
     top_k = top_k or config.TOP_K
+    if use_cross_encoder is None:
+        use_cross_encoder = config.USE_CROSS_ENCODER
     version = choose_version(metadata, valid_from)
     # Only this version's passages are scored, so old and new rules are never mixed.
     rows = rows_of_version(metadata, version)
@@ -205,5 +235,20 @@ def search(
 
     embedding_scores = embedding_scores_for(queries, embeddings, rows, embedding_model)
     keyword_scores = keyword_scores_for(queries, metadata, rows, use_keyword_bonus)
-    results = best_results(metadata, rows, embedding_scores, keyword_scores, top_k)
+    candidate_count = (
+        config.CROSS_ENCODER_CANDIDATES
+        if use_cross_encoder
+        else top_k
+    )
+    candidate_count = min(candidate_count, len(rows))
+    candidates = best_results(
+        metadata,
+        rows,
+        embedding_scores,
+        keyword_scores,
+        candidate_count,
+    )
+    if use_cross_encoder:
+        candidates = rerank_results(question, candidates)
+    results = candidates[:top_k]
     return version, results, queries

@@ -6,13 +6,14 @@ from raglib.search import (
     choose_version,
     keyword_overlap,
     query_variants,
+    retrieval_is_low_confidence,
     search,
     search_settings,
 )
 
 RESULT_KEYS = {
     "rank", "score", "embedding_score", "keyword_score", "chunk_id", "article",
-    "title", "chunk_index", "chunk_count", "source_file", "valid_from",
+    "cross_encoder_score", "title", "chunk_index", "chunk_count", "source_file", "valid_from",
     "valid_to", "text",
 }
 
@@ -66,6 +67,7 @@ def fake_embed(monkeypatch):
         return state["vector"]
 
     monkeypatch.setattr(search_module, "embed_question", embed_question)
+    monkeypatch.setattr(search_module, "rerank_results", lambda question, candidates: candidates)
     return calls, state
 
 
@@ -178,6 +180,51 @@ def test_remote_work_question_overlaps_matching_passage():
 
 def test_baseline_is_true_only_when_both_options_are_off():
     assert search_settings(False, False)["baseline"] is True
+
+
+def test_retrieval_is_low_confidence_below_configured_threshold(monkeypatch):
+    monkeypatch.setattr(config, "RAG_MIN_VECTOR_SIMILARITY", 0.65)
+    assert retrieval_is_low_confidence([{"embedding_score": 0.64}]) is True
+    assert retrieval_is_low_confidence([{"embedding_score": 0.65}]) is False
+    assert retrieval_is_low_confidence([{"embedding_score": 0.72}]) is False
+
+
+def test_cross_encoder_can_rerank_and_is_default_enabled(index, fake_embed, monkeypatch):
+    calls = []
+
+    def fake_rerank(question, candidates):
+        calls.append((question, len(candidates)))
+        reranked = list(reversed(candidates))
+        for rank, item in enumerate(reranked, start=1):
+            item["rank"] = rank
+            item["score"] = 0.9 - rank * 0.01
+            item["cross_encoder_score"] = item["score"]
+        return reranked
+
+    monkeypatch.setattr(search_module, "rerank_results", fake_rerank)
+    monkeypatch.setattr(config, "USE_CROSS_ENCODER", True)
+    metadata, embeddings = index
+    _, results, _ = search("q", metadata, embeddings, "m", top_k=2)
+    assert calls == [("q", 3)]
+    assert results[0]["cross_encoder_score"] is not None
+
+
+def test_cross_encoder_can_be_disabled(index, fake_embed, monkeypatch):
+    def should_not_run(question, candidates):
+        raise AssertionError("reranker should be disabled")
+
+    monkeypatch.setattr(search_module, "rerank_results", should_not_run)
+    metadata, embeddings = index
+    _, results, _ = search(
+        "q",
+        metadata,
+        embeddings,
+        "m",
+        top_k=2,
+        use_cross_encoder=False,
+    )
+    assert len(results) == 2
+    assert all(item["cross_encoder_score"] is None for item in results)
     assert search_settings(True, False)["baseline"] is False
     assert search_settings(False, True)["baseline"] is False
     assert search_settings(True, True)["baseline"] is False

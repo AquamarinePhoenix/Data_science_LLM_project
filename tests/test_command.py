@@ -116,8 +116,19 @@ def test_every_command_has_the_flags_the_settings_need():
     ]
     for argv in commands:
         args = parser.parse_args(argv)
-        for name in ("answer_model", "embedding_model", "valid_from", "word_list", "keyword_bonus"):
+        for name in (
+            "answer_model", "embedding_model", "valid_from", "word_list",
+            "keyword_bonus", "use_cross_encoder",
+        ):
             assert hasattr(args, name), f"{argv[0]} has no {name}"
+
+
+def test_cross_encoder_flag_defaults_none_and_can_be_disabled():
+    parser = command.build_parser()
+    default_args = parser.parse_args(["ask", "question"])
+    disabled_args = parser.parse_args(["ask", "question", "--no-cross-encoder"])
+    assert default_args.use_cross_encoder is None
+    assert disabled_args.use_cross_encoder is False
 
 
 def test_expected_errors_are_defined_once_in_command():

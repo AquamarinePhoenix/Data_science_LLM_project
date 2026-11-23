@@ -1,5 +1,59 @@
 [
   {
+    "original_query": "suserga",
+    "translated_query": "gets sick",
+    "keyword_mapped_en": "sick leave",
+    "keyword_mapped_lt": "liginėsios atostogos"
+  },
+  {
+    "original_query": "office",
+    "translated_query": "office",
+    "keyword_mapped_en": "workplace",
+    "keyword_mapped_lt": "darbo vieta"
+  },
+  {
+    "original_query": "rules with animals in the office",
+    "translated_query": "rules with animals in the office",
+    "keyword_mapped_en": "workplace regulations",
+    "keyword_mapped_lt": "darbo vietos taisyklės"
+  },
+  {
+    "original_query": "gender pay gap",
+    "translated_query": "gender pay gap",
+    "keyword_mapped_en": "equal pay for equal work",
+    "keyword_mapped_lt": "lygių užduočių lygi mokėjimas"
+  },
+  {
+    "original_query": "neateitum į darbą",
+    "translated_query": "not showing up for work",
+    "keyword_mapped_en": "absence from work",
+    "keyword_mapped_lt": "neatsitinkimas nuo darbo"
+  },
+  {
+    "original_query": "neateitum į darbą nepranešęs",
+    "translated_query": "not showing up for work without notice",
+    "keyword_mapped_en": "absence from work without notice",
+    "keyword_mapped_lt": "neatsitinkimas nuo darbo nepranešęs"
+  },
+  {
+    "original_query": "how young the children should be",
+    "translated_query": "how young the children should be",
+    "keyword_mapped_en": "age limit for childcare leave",
+    "keyword_mapped_lt": "vaikų priežiūros atostogų amžiaus riba"
+  },
+  {
+    "original_query": "because of young children",
+    "translated_query": "because of young children",
+    "keyword_mapped_en": "childcare leave",
+    "keyword_mapped_lt": "vaikų priežiūros atostigos"
+  },
+  {
+    "original_query": "free days do mother get away from work",
+    "translated_query": "free days do mother get away from work",
+    "keyword_mapped_en": "maternity leave",
+    "keyword_mapped_lt": "lietės atostigos"
+  },
+  {
     "original_query": "kitų darbuotojų",
     "translated_query": "other employees",
     "keyword_mapped_en": "colleagues",
