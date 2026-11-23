@@ -8,8 +8,10 @@ from raglib import config
 
 ENV_NAMES = [
     "ANSWER_MODEL", "OLLAMA_MODEL", "EMBEDDING_MODEL", "OLLAMA_TIMEOUT",
+    "OLLAMA_CONNECT_TIMEOUT", "OLLAMA_READ_TIMEOUT",
     "RAG_TOP_K", "OLLAMA_TEMPERATURE", "RAG_WAITING_TIME",
-    "RAG_DOCUMENT_LANGUAGE",
+    "RAG_DOCUMENT_LANGUAGE", "OLLAMA_NUM_CTX", "OLLAMA_NUM_PREDICT",
+    "RAG_MAX_CONTEXT_CHARS", "RAG_CHUNK_CHARS",
 ]
 
 
@@ -57,6 +59,29 @@ def test_timeout_defaults_to_600_and_env_overrides(reload_config, monkeypatch):
     assert reload_config().OLLAMA_TIMEOUT == 600
     monkeypatch.setenv("OLLAMA_TIMEOUT", "30")
     assert reload_config().OLLAMA_TIMEOUT == 30
+
+
+def test_read_and_connect_timeout_defaults_and_overrides(reload_config, monkeypatch):
+    settings = reload_config()
+    assert settings.OLLAMA_CONNECT_TIMEOUT == 10
+    assert settings.OLLAMA_READ_TIMEOUT == 600
+    monkeypatch.setenv("OLLAMA_CONNECT_TIMEOUT", "5")
+    monkeypatch.setenv("OLLAMA_READ_TIMEOUT", "90")
+    settings = reload_config()
+    assert settings.OLLAMA_CONNECT_TIMEOUT == 5
+    assert settings.OLLAMA_READ_TIMEOUT == 90
+
+
+def test_numeric_hyperparameters_are_clamped_to_upper_limits(reload_config, monkeypatch):
+    monkeypatch.setenv("RAG_TOP_K", "500")
+    monkeypatch.setenv("OLLAMA_NUM_CTX", "999999")
+    monkeypatch.setenv("OLLAMA_NUM_PREDICT", "999999")
+    monkeypatch.setenv("RAG_MAX_CONTEXT_CHARS", "999999")
+    settings = reload_config()
+    assert settings.TOP_K == 50
+    assert settings.NUM_CTX == 32768
+    assert settings.NUM_PREDICT == 4000
+    assert settings.MAX_CONTEXT_CHARS == 40000
 
 
 def test_menu_waiting_time_defaults_to_60_and_env_overrides(reload_config, monkeypatch):

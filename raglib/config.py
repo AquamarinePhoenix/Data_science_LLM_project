@@ -7,6 +7,24 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+
+def bounded_int_env(name: str, default: int, minimum: int, maximum: int) -> int:
+    """Read an integer setting and keep it inside a safe operational range."""
+    try:
+        value = int(os.getenv(name, str(default)))
+    except (TypeError, ValueError):
+        value = default
+    return max(minimum, min(maximum, value))
+
+
+def bounded_float_env(name: str, default: float, minimum: float, maximum: float) -> float:
+    """Read a float setting and keep it inside a safe operational range."""
+    try:
+        value = float(os.getenv(name, str(default)))
+    except (TypeError, ValueError):
+        value = default
+    return max(minimum, min(maximum, value))
+
 # folders
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DOCS_DIR = PROJECT_ROOT / "docs"
@@ -22,9 +40,17 @@ if DOCUMENT_LANGUAGE not in {"lt", "en"}:
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434").rstrip("/")
 ANSWER_MODEL = os.getenv("ANSWER_MODEL", os.getenv("OLLAMA_MODEL", "gemma4:12b"))
 EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "qwen3-embedding:0.6b")
-OLLAMA_TIMEOUT = int(os.getenv("OLLAMA_TIMEOUT", "600"))
-WAITING_TIME = int(os.getenv("RAG_WAITING_TIME", "60"))
-EMBED_BATCH_SIZE = int(os.getenv("RAG_EMBED_BATCH_SIZE", "16"))
+OLLAMA_CONNECT_TIMEOUT = bounded_int_env("OLLAMA_CONNECT_TIMEOUT", 10, 1, 120)
+OLLAMA_READ_TIMEOUT = bounded_int_env(
+    "OLLAMA_READ_TIMEOUT",
+    bounded_int_env("OLLAMA_TIMEOUT", 600, 1, 3600),
+    1,
+    3600,
+)
+# Keep this alias for existing configuration and tests.
+OLLAMA_TIMEOUT = OLLAMA_READ_TIMEOUT
+WAITING_TIME = bounded_int_env("RAG_WAITING_TIME", 60, 1, 3600)
+EMBED_BATCH_SIZE = bounded_int_env("RAG_EMBED_BATCH_SIZE", 16, 1, 128)
 
 # Qwen3-Embedding expects this instruction before questions, not before documents.
 EMBEDDING_INSTRUCTION = (
@@ -37,8 +63,8 @@ INSTRUCTION_MODELS = ("qwen3-embedding",)
 LAW_VALID_FROM = os.getenv("RAG_LAW_VALID_FROM") or None
 
 # search
-TOP_K = int(os.getenv("RAG_TOP_K", "5"))
-MAX_CHUNK_CHARS = int(os.getenv("RAG_CHUNK_CHARS", "1800"))
+TOP_K = bounded_int_env("RAG_TOP_K", 5, 1, 50)
+MAX_CHUNK_CHARS = bounded_int_env("RAG_CHUNK_CHARS", 1800, 200, 5000)
 
 # The baseline is plain embedding search. These two optional changes are off by default
 # and are only switched on to compare them with the baseline.
@@ -89,13 +115,13 @@ ENGLISH_TO_LITHUANIAN_TERMS = {
 }
 
 # answer
-TEMPERATURE = float(os.getenv("OLLAMA_TEMPERATURE", "0.1"))
-TOP_P = float(os.getenv("OLLAMA_TOP_P", "0.9"))
-SEED = int(os.getenv("OLLAMA_SEED", "42"))
+TEMPERATURE = bounded_float_env("OLLAMA_TEMPERATURE", 0.1, 0.0, 2.0)
+TOP_P = bounded_float_env("OLLAMA_TOP_P", 0.9, 0.0, 1.0)
+SEED = bounded_int_env("OLLAMA_SEED", 42, 0, 2147483647)
 # Ollama silently cuts a prompt that is longer than the context window, so we set it.
-NUM_CTX = int(os.getenv("OLLAMA_NUM_CTX", "8192"))
-NUM_PREDICT = int(os.getenv("OLLAMA_NUM_PREDICT", "1000"))
-MAX_CONTEXT_CHARS = int(os.getenv("RAG_MAX_CONTEXT_CHARS", "12000"))
+NUM_CTX = bounded_int_env("OLLAMA_NUM_CTX", 8192, 1024, 32768)
+NUM_PREDICT = bounded_int_env("OLLAMA_NUM_PREDICT", 1000, 1, 4000)
+MAX_CONTEXT_CHARS = bounded_int_env("RAG_MAX_CONTEXT_CHARS", 12000, 1000, 40000)
 
 SYSTEM_PROMPT = """\
 You are a careful assistant for Lithuanian labour law.
@@ -112,7 +138,9 @@ Rules:
 3. Each excerpt begins with its article number in square brackets. Cite
    every article you rely on using that number, for example [36] or [126].
 4. If the excerpts do not contain enough information to answer the question,
-   say so plainly. Do not guess.
+   say so plainly. Do not guess. Ask the user to make the question more specific
+   by adding relevant topic, person, period, location, dates or other details
+   that would help retrieve a matching article.
 5. Make sure the excerpts really answer the question that was asked. If they
    only cover a related but different topic (for example childcare leave when
    the question is about paternity leave), say clearly that the exact answer

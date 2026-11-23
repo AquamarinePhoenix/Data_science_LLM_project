@@ -7,6 +7,8 @@ from raglib import config
 
 MIN_VECTOR_LENGTH = 1e-12
 UNREACHABLE_MESSAGE = "Could not reach Ollama at {url}. Is Ollama running? Try: ollama list"
+REQUEST_TIMEOUT = requests.Timeout
+REQUEST_EXCEPTION = requests.RequestException
 
 
 def read_ollama_response(response: requests.Response) -> dict:
@@ -23,12 +25,18 @@ def read_ollama_response(response: requests.Response) -> dict:
 
 def call_ollama(method: str, path: str, payload: dict | None = None) -> dict:
     url = f"{config.OLLAMA_URL}{path}"
+    timeout = (config.OLLAMA_CONNECT_TIMEOUT, config.OLLAMA_READ_TIMEOUT)
     try:
         if method == "post":
-            response = requests.post(url, json=payload, timeout=config.OLLAMA_TIMEOUT)
+            response = requests.post(url, json=payload, timeout=timeout)
         else:
-            response = requests.get(url, timeout=config.OLLAMA_TIMEOUT)
-    except requests.RequestException as error:
+            response = requests.get(url, timeout=timeout)
+    except REQUEST_TIMEOUT as error:
+        raise RuntimeError(
+            f"Ollama request timed out: connect={config.OLLAMA_CONNECT_TIMEOUT}s, "
+            f"read={config.OLLAMA_READ_TIMEOUT}s"
+        ) from error
+    except REQUEST_EXCEPTION as error:
         raise RuntimeError(UNREACHABLE_MESSAGE.format(url=config.OLLAMA_URL)) from error
     return read_ollama_response(response)
 

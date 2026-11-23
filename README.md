@@ -156,7 +156,8 @@ All settings are in `raglib/config.py`. Each one can be set with an environment 
 | Indexed document language | `RAG_DOCUMENT_LANGUAGE` | `lt` |
 | Answer model | `ANSWER_MODEL` | `gemma4:12b` |
 | Embedding model | `EMBEDDING_MODEL` | `qwen3-embedding:0.6b` |
-| Request timeout (seconds, issue #14) | `OLLAMA_TIMEOUT` | 600 |
+| Ollama connection timeout (seconds) | `OLLAMA_CONNECT_TIMEOUT` | 10 |
+| Ollama response/read timeout (seconds) | `OLLAMA_READ_TIMEOUT` / legacy `OLLAMA_TIMEOUT` | 600 |
 | Interactive menu inactivity timeout (seconds) | `RAG_WAITING_TIME` | 60 |
 | Passages returned | `RAG_TOP_K` | 5 |
 | Max passage size (characters) | `RAG_CHUNK_CHARS` | 1800 |

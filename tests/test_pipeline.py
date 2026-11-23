@@ -332,6 +332,13 @@ def test_ask_question_logs_the_four_stages_in_order(ask_setup, quiet_logs):
     ]
 
 
+def test_ask_question_logs_question_and_generated_answer(ask_setup, quiet_logs):
+    ask_question("How long?", make_run_settings(), METADATA, np.zeros((2, 2)))
+    assert "Question: How long?" in quiet_logs
+    assert "Generated answer: Three months" in quiet_logs
+    assert "Final answer: Three months [36]" in quiet_logs
+
+
 def test_ask_question_sends_search_flags_to_search(ask_setup):
     settings = make_run_settings(
         valid_from="2026-06-07", use_word_list=True, use_keyword_bonus=True

@@ -164,6 +164,27 @@ def has_verified_quote(quotes: list[dict]) -> bool:
     return False
 
 
+def add_query_refinement_if_not_found(
+    answer: str,
+    language: str,
+    quotes: list[dict],
+) -> str:
+    """Ask for a more specific question when no article answer was established."""
+    if has_verified_quote(quotes):
+        return answer
+    if "please make" in answer.lower() or "patikslinkite" in answer.lower():
+        return answer
+
+    prompt = (
+        "Please make the question more specific by adding the topic, person, "
+        "period, dates or other details that may identify the relevant article."
+        if language == "en"
+        else "Patikslinkite klausimą, nurodydami temą, asmenį, laikotarpį, "
+        "datas ar kitus duomenis, kurie padėtų rasti tinkamą straipsnį."
+    )
+    return answer.rstrip() + "\n\n" + prompt
+
+
 def add_missing_meaning_line(
     question: str,
     answer: str,
@@ -199,6 +220,7 @@ def check_quotes(question: str, answer_result: dict, answer_model: str) -> dict:
 
     if language == "en":
         answer = add_missing_meaning_line(question, answer, quotes, answer_model)
+    answer = add_query_refinement_if_not_found(answer, language, quotes)
 
     checked_result = dict(answer_result)
     checked_result["answer"] = answer

@@ -52,6 +52,16 @@ def run_stage(stage_name: str, stage_function: Callable[[], T], run_id: str) -> 
     return result
 
 
+def write_answer_to_log(label: str, answer: str, run_id: str) -> None:
+    """Write a model answer to the run log, keeping each line attributable to it."""
+    lines = answer.strip().splitlines()
+    if not lines:
+        lines = [""]
+    write_to_log(f"{label}: {lines[0]}", run_id)
+    for line in lines[1:]:
+        write_to_log(f"{label}: {line}", run_id)
+
+
 def make_run_settings(
     answer_model: str | None = None,
     embedding_model: str | None = None,
@@ -337,6 +347,7 @@ def ask_question(
 ) -> dict:
     """Search, ask the answer model, check its quotes, then save the full record."""
     run_id = create_run_id()
+    write_to_log(f"Question: {question}", run_id)
     answer_model = run_settings["answer_model"]
     started = time.perf_counter()
     search_query = question
@@ -403,11 +414,13 @@ def ask_question(
         lambda: ask_answer_model(question, retrieved, version, answer_model),
         run_id,
     )
+    write_answer_to_log("Generated answer", answer_result["answer"], run_id)
     checked_result = run_stage(
         "4. Check quotes",
         lambda: check_quotes(question, answer_result, answer_model),
         run_id,
     )
+    write_answer_to_log("Final answer", checked_result["answer"], run_id)
     elapsed_seconds = time.perf_counter() - started
 
     record = make_record(

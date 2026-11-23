@@ -55,11 +55,20 @@ def test_post_returns_json_from_ollama(monkeypatch):
     assert fake.posts[0]["json"] == {"a": 1}
 
 
-def test_post_uses_timeout_from_config(monkeypatch):
-    monkeypatch.setattr(config, "OLLAMA_TIMEOUT", 77)
+def test_post_uses_connect_and_read_timeouts_from_config(monkeypatch):
+    monkeypatch.setattr(config, "OLLAMA_CONNECT_TIMEOUT", 7)
+    monkeypatch.setattr(config, "OLLAMA_READ_TIMEOUT", 77)
     fake = install(monkeypatch, FakeRequests([FakeResponse({})]))
     ollama_client.post_to_ollama("/api/x", {})
-    assert fake.posts[0]["timeout"] == 77
+    assert fake.posts[0]["timeout"] == (7, 77)
+
+
+def test_read_timeout_gives_specific_error(monkeypatch):
+    monkeypatch.setattr(config, "OLLAMA_CONNECT_TIMEOUT", 7)
+    monkeypatch.setattr(config, "OLLAMA_READ_TIMEOUT", 77)
+    install(monkeypatch, FakeRequests(error=real_requests.Timeout("slow")))
+    with pytest.raises(RuntimeError, match="timed out.*connect=7s.*read=77s"):
+        ollama_client.post_to_ollama("/api/x", {})
 
 
 def test_post_unreachable_ollama_gives_helpful_error(monkeypatch):
