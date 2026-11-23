@@ -16,7 +16,7 @@ from typing import TypeVar
 import numpy as np
 
 from raglib import config
-from raglib.answer import ask_answer_model
+from raglib.answer import ask_answer_model, make_no_relevant_answer_result
 from raglib.articles import LawVersion, newest_version, read_all_laws
 from raglib.chunking import make_chunks_for_laws
 from raglib.index import build_index_command, find_index_problems, load_index, save_index
@@ -30,7 +30,12 @@ from raglib.keyword_mapping import (
 from raglib.models import full_model_name
 from raglib.ollama_client import embed_texts, uses_instruction
 from raglib.quotes import check_quotes
-from raglib.search import search, search_settings
+from raglib.search import (
+    retrieval_is_low_confidence,
+    search,
+    search_settings,
+    top_embedding_similarity,
+)
 
 T = TypeVar("T")
 
@@ -288,6 +293,8 @@ def make_record(
     retrieval_settings = search_settings(
         run_settings["use_word_list"], run_settings["use_keyword_bonus"]
     )
+    retrieval_settings["top_embedding_score"] = top_embedding_similarity(retrieved)
+    retrieval_settings["low_similarity"] = retrieval_is_low_confidence(retrieved)
     embedding_instruction = None
     if uses_instruction(embedding_model):
         embedding_instruction = config.EMBEDDING_INSTRUCTION
@@ -409,11 +416,24 @@ def ask_question(
         lambda: search_with_settings(search_query, run_settings, metadata, embeddings),
         run_id,
     )
-    answer_result = run_stage(
-        "3. Ask the answer model",
-        lambda: ask_answer_model(question, retrieved, version, answer_model),
-        run_id,
-    )
+    if retrieval_is_low_confidence(retrieved):
+        write_to_log(
+            "Retrieval similarity is below the threshold "
+            f"{config.RAG_MIN_VECTOR_SIMILARITY:.3f}; "
+            "skipping the answer model.",
+            run_id,
+        )
+        answer_result = run_stage(
+            "3. Ask the answer model (skipped: low retrieval similarity)",
+            lambda: make_no_relevant_answer_result(question),
+            run_id,
+        )
+    else:
+        answer_result = run_stage(
+            "3. Ask the answer model",
+            lambda: ask_answer_model(question, retrieved, version, answer_model),
+            run_id,
+        )
     write_answer_to_log("Generated answer", answer_result["answer"], run_id)
     checked_result = run_stage(
         "4. Check quotes",

@@ -65,6 +65,12 @@ LAW_VALID_FROM = os.getenv("RAG_LAW_VALID_FROM") or None
 # search
 TOP_K = bounded_int_env("RAG_TOP_K", 5, 1, 50)
 MAX_CHUNK_CHARS = bounded_int_env("RAG_CHUNK_CHARS", 1800, 200, 5000)
+RAG_MIN_VECTOR_SIMILARITY = bounded_float_env(
+    "RAG_MIN_VECTOR_SIMILARITY",
+    0.60,
+    -1.0,
+    1.0,
+)
 
 # The baseline is plain embedding search. These two optional changes are off by default
 # and are only switched on to compare them with the baseline.

@@ -6,6 +6,7 @@ from raglib.search import (
     choose_version,
     keyword_overlap,
     query_variants,
+    retrieval_is_low_confidence,
     search,
     search_settings,
 )
@@ -178,6 +179,13 @@ def test_remote_work_question_overlaps_matching_passage():
 
 def test_baseline_is_true_only_when_both_options_are_off():
     assert search_settings(False, False)["baseline"] is True
+
+
+def test_retrieval_is_low_confidence_below_configured_threshold(monkeypatch):
+    monkeypatch.setattr(config, "RAG_MIN_VECTOR_SIMILARITY", 0.65)
+    assert retrieval_is_low_confidence([{"embedding_score": 0.64}]) is True
+    assert retrieval_is_low_confidence([{"embedding_score": 0.65}]) is False
+    assert retrieval_is_low_confidence([{"embedding_score": 0.72}]) is False
     assert search_settings(True, False)["baseline"] is False
     assert search_settings(False, True)["baseline"] is False
     assert search_settings(True, True)["baseline"] is False

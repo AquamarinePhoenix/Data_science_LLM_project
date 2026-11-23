@@ -89,7 +89,23 @@ def search_settings(use_word_list: bool, use_keyword_bonus: bool) -> dict:
         "keyword_bonus": use_keyword_bonus,
         "keyword_weight": config.KEYWORD_WEIGHT if use_keyword_bonus else 0.0,
         "top_k": config.TOP_K,
+        "min_vector_similarity": config.RAG_MIN_VECTOR_SIMILARITY,
     }
+
+
+def top_embedding_similarity(retrieved: list[dict]) -> float:
+    """Highest cosine similarity among the retrieved passages."""
+    if not retrieved:
+        return -1.0
+    return max(
+        float(item.get("embedding_score", item.get("score", -1.0)))
+        for item in retrieved
+    )
+
+
+def retrieval_is_low_confidence(retrieved: list[dict]) -> bool:
+    """True when no retrieved passage reaches the configured similarity threshold."""
+    return top_embedding_similarity(retrieved) < config.RAG_MIN_VECTOR_SIMILARITY
 
 
 def choose_version(metadata: dict, valid_from: str | None) -> dict:

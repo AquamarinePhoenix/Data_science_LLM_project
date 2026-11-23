@@ -339,6 +339,35 @@ def test_ask_question_logs_question_and_generated_answer(ask_setup, quiet_logs):
     assert "Final answer: Three months [36]" in quiet_logs
 
 
+def test_ask_question_skips_answer_model_below_similarity_threshold(
+    ask_setup, quiet_logs, monkeypatch
+):
+    monkeypatch.setattr(config, "RAG_MIN_VECTOR_SIMILARITY", 0.65)
+    ask_setup["answer"].clear()
+    def low_similarity_search(question, metadata, embeddings, embedding_model, **kwargs):
+        return (
+            VERSION,
+            [{"chunk_id": "36-0", "article": "36", "title": "Probation", "embedding_score": 0.64, "score": 0.64}],
+            ["query"],
+        )
+    monkeypatch.setattr(pipeline, "search", low_similarity_search)
+    monkeypatch.setattr(
+        pipeline,
+        "check_quotes",
+        lambda question, answer_result, answer_model: {
+            **answer_result,
+            "quotes": [],
+        },
+    )
+
+    record = ask_question("How long?", make_run_settings(), METADATA, np.zeros((2, 2)))
+
+    assert ask_setup["answer"] == []
+    assert "No relevant passage was found" in record["answer"]
+    assert "Please make the question more specific" in record["answer"]
+    assert record["retrieval_settings"]["low_similarity"] is True
+
+
 def test_ask_question_sends_search_flags_to_search(ask_setup):
     settings = make_run_settings(
         valid_from="2026-06-07", use_word_list=True, use_keyword_bonus=True

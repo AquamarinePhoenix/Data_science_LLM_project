@@ -155,3 +155,26 @@ def ask_answer_model(
         "used_passages": used_passages,
         "ollama_response": response,
     }
+
+
+def make_no_relevant_answer_result(question: str) -> dict:
+    """Return a bounded no-match result without calling the answer model."""
+    language = detect_language(question)
+    answer = (
+        "No relevant passage was found in the Labour Code for this question."
+        "\n\nPlease make the question more specific by adding the topic, person, "
+        "period, dates or other details that may identify the relevant article."
+        if language == "en"
+        else "Pateiktame Darbo kodekse pagal šį klausimą nerelevantiška ištrauka "
+        "nebuvo rasta."
+        "\n\nPatikslinkite klausimą, nurodydami temą, asmenį, laikotarpį, "
+        "datas ar kitus duomenis, kurie padėtų rasti tinkamą straipsnį."
+    )
+    return {
+        "answer": answer,
+        "language": language,
+        "notice": config.NOT_LEGAL_ADVICE[language],
+        "prompt": "",
+        "used_passages": [],
+        "ollama_response": {},
+    }

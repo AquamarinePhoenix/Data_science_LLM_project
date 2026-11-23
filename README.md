@@ -160,6 +160,7 @@ All settings are in `raglib/config.py`. Each one can be set with an environment 
 | Ollama response/read timeout (seconds) | `OLLAMA_READ_TIMEOUT` / legacy `OLLAMA_TIMEOUT` | 600 |
 | Interactive menu inactivity timeout (seconds) | `RAG_WAITING_TIME` | 60 |
 | Passages returned | `RAG_TOP_K` | 5 |
+| Minimum top cosine similarity for relevant retrieval | `RAG_MIN_VECTOR_SIMILARITY` | 0.65 |
 | Max passage size (characters) | `RAG_CHUNK_CHARS` | 1800 |
 | Max excerpt text in the prompt (characters) | `RAG_MAX_CONTEXT_CHARS` | 12000 |
 | Temperature | `OLLAMA_TEMPERATURE` | 0.1 |
