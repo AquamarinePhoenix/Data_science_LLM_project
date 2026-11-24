@@ -162,3 +162,19 @@ def test_ask_answer_model_raises_for_empty_model_answer(monkeypatch):
 def test_answer_module_does_not_import_quotes():
     assert not hasattr(raglib.answer, "extract_quotes")
     assert not hasattr(raglib.answer, "add_fallback_quote")
+
+
+# summary switch (issue #18)
+
+def test_ask_answer_model_sends_the_summary_rule_by_default(monkeypatch):
+    fake = patch_generate(monkeypatch, "Three months [36].")
+    raglib.answer.ask_answer_model("How long is it?", [make_passage()], VERSION, "model-x")
+    assert fake.systems == [config.SYSTEM_PROMPT]
+
+
+def test_ask_answer_model_without_summary_leaves_the_summary_rule_out(monkeypatch):
+    fake = patch_generate(monkeypatch, "Three months [36].")
+    raglib.answer.ask_answer_model(
+        "How long is it?", [make_passage()], VERSION, "model-x", use_summary=False
+    )
+    assert fake.systems == [config.SYSTEM_PROMPT_WITHOUT_SUMMARY]

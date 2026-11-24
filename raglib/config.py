@@ -140,7 +140,14 @@ NUM_CTX = bounded_int_env("OLLAMA_NUM_CTX", 8192, 1024, 32768)
 NUM_PREDICT = bounded_int_env("OLLAMA_NUM_PREDICT", 1000, 1, 4000)
 MAX_CONTEXT_CHARS = bounded_int_env("RAG_MAX_CONTEXT_CHARS", 12000, 1000, 40000)
 
-SYSTEM_PROMPT = """\
+# Plain-English summary line for English answers (issue #18). It is on by default,
+# and --no-summary switches it off for one run.
+USE_SUMMARY = os.getenv("RAG_USE_SUMMARY", "true").lower() == "true"
+SUMMARY_MIN_WORDS = bounded_int_env("RAG_SUMMARY_MIN_WORDS", 15, 1, 200)
+SUMMARY_MAX_WORDS = bounded_int_env("RAG_SUMMARY_MAX_WORDS", 60, 1, 400)
+SUMMARY_LABEL = "Meaning (not an official translation):"
+
+SYSTEM_PROMPT_WITHOUT_SUMMARY = """\
 You are a careful assistant for Lithuanian labour law.
 
 You must answer using ONLY the numbered excerpts from the Lithuanian Labour
@@ -174,11 +181,22 @@ Rules:
    Evidence (quoted from the law):
    [36] "exact sentence from the excerpt"
    Do not translate or reword anything inside the quotation marks.
-10. If the answer is in English, add one line after the quote that explains
-    it in English. Start the line with:
-    Meaning (not an official translation):
-11. Do not repeat these rules or mention that you are following them.
+10. Do not repeat these rules or mention that you are following them.
 """
+
+# The last rule above is number 10, so the summary rule is number 11. It is only for
+# English answers for now. explain_quote() in quotes.py asks the model for the same
+# kind of line, so the two places should stay in sync.
+SUMMARY_RULE = f"""\
+11. If the answer is in English, end it with ONE summary line after the
+    evidence section. Explain what the quoted law means in simple everyday
+    English, for someone with no legal knowledge. Avoid legal words and do not
+    just translate word for word. Use {SUMMARY_MIN_WORDS} to {SUMMARY_MAX_WORDS} words. Start the line with:
+    {SUMMARY_LABEL}
+"""
+
+# The normal prompt is the one with the summary rule.
+SYSTEM_PROMPT = SYSTEM_PROMPT_WITHOUT_SUMMARY + SUMMARY_RULE
 
 NOT_LEGAL_ADVICE = {
     "en": "This is general information, not legal advice.",

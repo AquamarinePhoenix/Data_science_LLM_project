@@ -28,6 +28,7 @@ from raglib.pipeline import (
     make_run_settings,
     run_examples,
     run_retrieval_check,
+    run_summary_comparison,
     ensure_document_index,
 )
 from raglib.quotes import cited_articles
@@ -83,6 +84,18 @@ def print_quotes(record: dict) -> None:
         print(f'  [{status}] [{quote["article"]}] "{quote["quote"]}"{added}')
 
 
+def summary_text(summary: dict) -> str:
+    """One printed line, for example "Summary: 34 words, ok (limit 15-60 words)"."""
+    status = summary["status"]
+    if status in {"off", "not needed", "no quote"}:
+        return f"Summary: {status}"
+
+    limit = f"(limit {summary['min_words']}-{summary['max_words']} words)"
+    if summary["words"] is None:
+        return f"Summary: {status} {limit}"
+    return f"Summary: {summary['words']} words, {status} {limit}"
+
+
 def print_result(record: dict) -> None:
     """Print one answer, its sources and a few useful details."""
     version = record["version"]
@@ -118,6 +131,9 @@ def print_result(record: dict) -> None:
             f"{answer_output['words']} words, "
             f"{answer_output['paragraph_count']} paragraphs"
         )
+    summary = record.get("summary")
+    if summary:
+        print(summary_text(summary))
 
 
 def make_settings_from_arguments(args: argparse.Namespace, needs_answer_model: bool) -> dict:
@@ -130,6 +146,7 @@ def make_settings_from_arguments(args: argparse.Namespace, needs_answer_model: b
         use_keyword_bonus=args.keyword_bonus,
         use_cross_encoder=getattr(args, "use_cross_encoder", None),
         document_language=getattr(args, "document_language", None),
+        use_summary=args.use_summary,
     )
     installed = list_installed_models()
     check_model_is_installed(
@@ -249,6 +266,12 @@ def command_examples(args: argparse.Namespace) -> None:
     run_settings = make_settings_from_arguments(args, needs_answer_model=True)
     run_examples(run_settings)
     print(f"Each answer is also added to {config.LOGS_DIR / RECORDS_LOG_NAME}")
+
+
+def command_compare_summary(args: argparse.Namespace) -> None:
+    run_settings = make_settings_from_arguments(args, needs_answer_model=True)
+    run_summary_comparison(run_settings)
+    print(f"Each answer from both runs is also added to {config.LOGS_DIR / RECORDS_LOG_NAME}")
 
 
 def command_retrieve(args: argparse.Namespace) -> None:
@@ -453,6 +476,17 @@ def add_search_arguments(parser: argparse.ArgumentParser) -> None:
     )
 
 
+def add_summary_argument(parser: argparse.ArgumentParser) -> None:
+    # None means the flag was not given, so RAG_USE_SUMMARY in config decides.
+    parser.add_argument(
+        "--no-summary",
+        dest="use_summary",
+        action="store_false",
+        default=None,
+        help="answer without the plain-English summary line (on by default)",
+    )
+
+
 def set_command_defaults(
     parser: argparse.ArgumentParser,
     function: Callable[[argparse.Namespace], None],
@@ -467,6 +501,7 @@ def set_command_defaults(
         keyword_bonus=None,
         use_cross_encoder=None,
         document_language=None,
+        use_summary=None,
     )
 
 
@@ -479,6 +514,7 @@ def add_command(
     search_flags: bool = False,
     embedding_model: bool = True,
     question: bool = False,
+    summary_flag: bool = False,
 ) -> argparse.ArgumentParser:
     """Add one command with the arguments it needs."""
     parser = subparsers.add_parser(name, help=help_text)
@@ -490,6 +526,8 @@ def add_command(
         add_embedding_model_argument(parser)
     if search_flags:
         add_search_arguments(parser)
+    if summary_flag:
+        add_summary_argument(parser)
     add_document_language_argument(parser)
     set_command_defaults(parser, function)
     return parser
@@ -515,15 +553,20 @@ def build_parser() -> argparse.ArgumentParser:
     )
     add_command(
         subparsers, "ask", "ask one question",
-        command_ask, answer_model=True, search_flags=True, question=True,
+        command_ask, answer_model=True, search_flags=True, question=True, summary_flag=True,
     )
     add_command(
         subparsers, "chat", "ask several questions in a row",
-        command_chat, answer_model=True, search_flags=True,
+        command_chat, answer_model=True, search_flags=True, summary_flag=True,
     )
     add_command(
         subparsers, "examples", "run the example questions and save the results",
-        command_examples, answer_model=True, search_flags=True,
+        command_examples, answer_model=True, search_flags=True, summary_flag=True,
+    )
+    add_command(
+        subparsers, "compare-summary",
+        "ask the English example questions without and then with the summary",
+        command_compare_summary, answer_model=True, search_flags=True,
     )
     add_command(
         subparsers, "retrieve", "test retrieval only, without the answer model",

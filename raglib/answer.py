@@ -136,12 +136,17 @@ def ask_answer_model(
     retrieved: list[dict],
     version: dict,
     answer_model: str,
+    use_summary: bool = True,
 ) -> dict:
     """Ask the answer model. Its quotes are not checked here."""
     language = detect_language(question)
     prompt, used_passages = build_prompt(question, retrieved, version, language)
 
-    response = generate(prompt, config.SYSTEM_PROMPT, answer_model)
+    system_prompt = config.SYSTEM_PROMPT
+    if not use_summary:
+        system_prompt = config.SYSTEM_PROMPT_WITHOUT_SUMMARY
+
+    response = generate(prompt, system_prompt, answer_model)
 
     answer = strip_thinking(response.get("response") or "")
     if not answer:

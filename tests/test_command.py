@@ -112,13 +112,13 @@ def test_every_command_has_the_flags_the_settings_need():
     parser = command.build_parser()
     commands = [
         ["build-index"], ["versions"], ["models"], ["ask", "q"], ["chat"], ["examples"], ["retrieve"],
-        ["keyword-mapping", "I was fired"],
+        ["keyword-mapping", "I was fired"], ["compare-summary"],
     ]
     for argv in commands:
         args = parser.parse_args(argv)
         for name in (
             "answer_model", "embedding_model", "valid_from", "word_list",
-            "keyword_bonus", "use_cross_encoder",
+            "keyword_bonus", "use_cross_encoder", "use_summary",
         ):
             assert hasattr(args, name), f"{argv[0]} has no {name}"
 
@@ -256,3 +256,55 @@ def test_print_result_marks_a_cited_article_with_superscript_number(capsys):
     cited = [number for number, line in enumerate(lines) if "cited in the answer" in line]
     assert len(cited) == 1
     assert "Article 72¹" in lines[cited[0] - 1]
+
+
+# summary switch and comparison (issue #18)
+
+def test_ask_uses_the_summary_from_config_by_default(calls, monkeypatch):
+    monkeypatch.setattr(config, "USE_SUMMARY", True)
+    run(["ask", "question"])
+    assert calls["ask"][0][1]["use_summary"] is True
+
+
+def test_no_summary_flag_switches_the_summary_off(calls, monkeypatch):
+    monkeypatch.setattr(config, "USE_SUMMARY", True)
+    run(["ask", "question", "--no-summary"])
+    assert calls["ask"][0][1]["use_summary"] is False
+
+
+def test_chat_and_examples_accept_the_no_summary_flag():
+    parser = command.build_parser()
+    assert parser.parse_args(["chat", "--no-summary"]).use_summary is False
+    assert parser.parse_args(["examples", "--no-summary"]).use_summary is False
+    assert parser.parse_args(["examples"]).use_summary is None
+
+
+def test_compare_summary_runs_the_comparison_with_the_chosen_models(calls, monkeypatch):
+    seen = []
+    monkeypatch.setattr(command, "run_summary_comparison", lambda settings: seen.append(settings))
+    assert run(["compare-summary", "--answer-model", "llama3:8b"]) == 0
+    assert seen[0]["answer_model"] == "llama3:8b"
+
+
+def test_print_result_shows_the_summary_words_status_and_limits(capsys):
+    record = {**RECORD, "summary": {"words": 34, "status": "ok", "min_words": 15, "max_words": 60}}
+    print_result(record)
+    assert "Summary: 34 words, ok (limit 15-60 words)" in capsys.readouterr().out
+
+
+def test_print_result_shows_a_summary_that_is_off(capsys):
+    record = {**RECORD, "summary": {"words": None, "status": "off", "min_words": 15, "max_words": 60}}
+    print_result(record)
+    assert "Summary: off" in capsys.readouterr().out
+
+
+def test_print_result_shows_a_missing_summary_with_its_limits(capsys):
+    record = {**RECORD, "summary": {"words": None, "status": "missing", "min_words": 15, "max_words": 60}}
+    print_result(record)
+    assert "Summary: missing (limit 15-60 words)" in capsys.readouterr().out
+
+
+def test_print_result_shows_no_quote_for_a_not_found_answer(capsys):
+    record = {**RECORD, "summary": {"words": None, "status": "no quote", "min_words": 15, "max_words": 60}}
+    print_result(record)
+    assert "Summary: no quote" in capsys.readouterr().out

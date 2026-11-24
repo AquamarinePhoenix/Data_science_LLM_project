@@ -5,8 +5,10 @@ from __future__ import annotations
 import re
 import unicodedata
 
+from raglib import config
 from raglib.answer import strip_thinking
 from raglib.ollama_client import generate
+from raglib.summary import find_summary
 
 # A quote must follow an article number in square brackets: [133] "..."
 # Straight and Lithuanian quotation marks are accepted.
@@ -18,7 +20,6 @@ HEADING_PATTERN = re.compile(r"^\d{1,3}(?:¹)?\s+straipsnis\.")
 SPACES_PATTERN = re.compile(r"\s+")
 SENTENCE_END_PATTERN = re.compile(r"(?<=[.;:])\s+")
 DIGIT_PATTERN = re.compile(r"\d")
-EXPLAINED_PATTERN = re.compile(r"not an official translation", re.IGNORECASE)
 
 MIN_QUOTE_CHARS = 40
 MAX_QUOTE_CHARS = 350
@@ -97,27 +98,32 @@ def choose_quote(item: dict) -> str:
 
 
 def explain_quote(question: str, article: str, quote: str, answer_model: str) -> str:
-    """Ask the model for a short English explanation of one exact quote."""
+    """Ask the model for one everyday-English explanation of an exact quote.
+
+    The wording matches SUMMARY_RULE in config.py, so the two places should stay in sync.
+    """
     prompt = (
         f"Question: {question}\n\n"
         f"This sentence is quoted word for word from article [{article}] of "
         f'the Lithuanian Labour Code:\n"{quote}"\n\n'
-        "Explain in one short English sentence what it means. Start with "
-        '"Meaning (not an official translation):". Do not put the translation '
-        "inside quotation marks."
+        "Explain what it means in simple everyday English, for someone with no "
+        "legal knowledge. Avoid legal words and do not just translate word for word. "
+        f"Use {config.SUMMARY_MIN_WORDS} to {config.SUMMARY_MAX_WORDS} words. "
+        f'Start with "{config.SUMMARY_LABEL}". '
+        "Do not put the explanation inside quotation marks."
     )
     system = (
-        "You explain Lithuanian legal sentences in plain English. "
+        "You explain Lithuanian legal sentences in plain, everyday English. "
         "Do not use outside knowledge."
     )
     response = generate(prompt, system, answer_model)
-    explanation = strip_thinking(response.get("response") or "")
-    if not explanation:
+    summary = strip_thinking(response.get("response") or "")
+    if not summary:
         return (
-            "Meaning (not an official translation): this is the exact wording "
-            f"of article [{article}] that the answer relies on."
+            f"{config.SUMMARY_LABEL} the quote above is the exact wording of "
+            f"article [{article}] of the Labour Code that this answer relies on."
         )
-    return explanation
+    return summary
 
 
 def add_fallback_quote(
@@ -126,8 +132,9 @@ def add_fallback_quote(
     language: str,
     retrieved: list[dict],
     answer_model: str,
+    use_summary: bool = True,
 ) -> tuple[str, dict | None]:
-    """Add one exact quote of a cited article.
+    """Add one exact quote from an article the answer cites.
 
     An answer that cites no article ("not found in the Code") gets no quote.
     """
@@ -145,7 +152,8 @@ def add_fallback_quote(
         return answer, None
 
     evidence = f'\n\nEvidence (quoted from the law):\n[{item["article"]}] "{quote}"'
-    if language == "en":
+    # Only one summary per answer: keep the Meaning line the model already wrote.
+    if language == "en" and use_summary and find_summary(answer) is None:
         evidence += "\n" + explain_quote(question, item["article"], quote, answer_model)
 
     quote_record = {
@@ -191,8 +199,11 @@ def add_missing_meaning_line(
     quotes: list[dict],
     answer_model: str,
 ) -> str:
-    """An English answer must explain its Lithuanian quote; ask the model if it forgot."""
-    if EXPLAINED_PATTERN.search(answer):
+    """An English answer should explain its Lithuanian quote (the summary, issue #18).
+
+    If the answer has no summary line yet, ask the model for one.
+    """
+    if find_summary(answer) is not None:
         return answer
 
     for quote in quotes:
@@ -202,7 +213,12 @@ def add_missing_meaning_line(
     return answer
 
 
-def check_quotes(question: str, answer_result: dict, answer_model: str) -> dict:
+def check_quotes(
+    question: str,
+    answer_result: dict,
+    answer_model: str,
+    use_summary: bool = True,
+) -> dict:
     """Return a copy of the answer result with checked quotes, adding what is missing."""
     answer = answer_result["answer"]
     original_answer = answer
@@ -213,12 +229,12 @@ def check_quotes(question: str, answer_result: dict, answer_model: str) -> dict:
 
     if not has_verified_quote(quotes):
         answer, fallback_quote = add_fallback_quote(
-            question, answer, language, used_passages, answer_model
+            question, answer, language, used_passages, answer_model, use_summary
         )
         if fallback_quote is not None:
             quotes.append(fallback_quote)
 
-    if language == "en":
+    if language == "en" and use_summary:
         answer = add_missing_meaning_line(question, answer, quotes, answer_model)
     answer = add_query_refinement_if_not_found(answer, language, quotes)
 
