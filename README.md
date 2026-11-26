@@ -120,7 +120,7 @@ python -m pytest -q               # tests, no Ollama needed
 | Default | `gemma4:12b` | `qwen3-embedding:0.6b` |
 | Menu | option 1, numbered list of installed models | same |
 | Flag | `--answer-model` | `--embedding-model` |
-| Env variable | `ANSWER_MODEL` (old `OLLAMA_MODEL` still works) | `EMBEDDING_MODEL` |
+| Env variable | `ANSWER_MODEL` | `EMBEDDING_MODEL` |
 
 Example: `python main.py ask --answer-model qwen3:4b --embedding-model bge-m3 "..."`
 
@@ -183,7 +183,7 @@ All settings are in `raglib/config.py`. Each one can be set with an environment 
 | Answer model | `ANSWER_MODEL` | `gemma4:12b` |
 | Embedding model | `EMBEDDING_MODEL` | `qwen3-embedding:0.6b` |
 | Ollama connection timeout (seconds) | `OLLAMA_CONNECT_TIMEOUT` | 10 |
-| Ollama response/read timeout (seconds) | `OLLAMA_READ_TIMEOUT` / legacy `OLLAMA_TIMEOUT` | 600 |
+| Ollama response/read timeout (seconds) | `OLLAMA_READ_TIMEOUT` | 600 |
 | Interactive menu inactivity timeout (seconds) | `RAG_WAITING_TIME` | 60 |
 | Passages returned | `RAG_TOP_K` | 5 |
 | Minimum top cosine similarity for relevant retrieval | `RAG_MIN_VECTOR_SIMILARITY` | 0.65 |
