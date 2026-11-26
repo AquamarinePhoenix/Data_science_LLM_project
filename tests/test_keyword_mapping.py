@@ -4,7 +4,6 @@ import json
 from unittest.mock import patch
 
 from raglib.keyword_mapping import (
-    append_keyword_mapping,
     load_keyword_mappings,
     mapped_terms_for_query,
     extract_keyword_mappings,
@@ -17,43 +16,30 @@ from raglib.keyword_mapping import (
 )
 
 
-def test_append_keyword_mapping_creates_json_rows(tmp_path):
+def test_append_keyword_mappings_skips_a_row_already_in_the_file(tmp_path):
     path = tmp_path / "keyword_mapping.json"
+    row = {
+        "original_query": "Fired",
+        "translated_query": "Fired",
+        "keyword_mapped_en": "Termination",
+        "keyword_mapped_lt": "Nutraukimas",
+    }
+    append_keyword_mappings([row], path)
+    same_row_lower_case = {key: value.lower() for key, value in row.items()}
 
-    added = append_keyword_mapping(
-        "fired",
-        "fired",
-        "termination of employment",
-        "darbo sutarties nutraukimas",
-        path,
-    )
-
-    assert added is True
-    assert json.loads(path.read_text(encoding="utf-8")) == [
-        {
-            "original_query": "fired",
-            "translated_query": "fired",
-            "keyword_mapped_en": "termination of employment",
-            "keyword_mapped_lt": "darbo sutarties nutraukimas",
-        }
-    ]
-
-
-def test_append_keyword_mapping_rejects_duplicate_case_insensitively(tmp_path):
-    path = tmp_path / "keyword_mapping.json"
-    append_keyword_mapping("Fired", "Fired", "Termination", "Nutraukimas", path)
-
-    assert append_keyword_mapping("fired", "fired", "termination", "nutraukimas", path) is False
+    assert append_keyword_mappings([same_row_lower_case], path) == []
     assert len(load_keyword_mappings(path)) == 1
 
 
 def test_mapped_terms_are_found_inside_query(tmp_path):
     path = tmp_path / "keyword_mapping.json"
-    append_keyword_mapping(
-        "fired",
-        "fired",
-        "termination of employment",
-        "darbo sutarties nutraukimas",
+    append_keyword_mappings(
+        [{
+            "original_query": "fired",
+            "translated_query": "fired",
+            "keyword_mapped_en": "termination of employment",
+            "keyword_mapped_lt": "darbo sutarties nutraukimas",
+        }],
         path,
     )
 

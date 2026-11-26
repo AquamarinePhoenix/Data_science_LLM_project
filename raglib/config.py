@@ -38,17 +38,10 @@ if DOCUMENT_LANGUAGE not in {"lt", "en"}:
 
 # models (the defaults can be changed per run with --answer-model / --embedding-model or the menu)
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434").rstrip("/")
-ANSWER_MODEL = os.getenv("ANSWER_MODEL", os.getenv("OLLAMA_MODEL", "gemma4:12b"))
+ANSWER_MODEL = os.getenv("ANSWER_MODEL", "gemma4:12b")
 EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "qwen3-embedding:0.6b")
 OLLAMA_CONNECT_TIMEOUT = bounded_int_env("OLLAMA_CONNECT_TIMEOUT", 10, 1, 120)
-OLLAMA_READ_TIMEOUT = bounded_int_env(
-    "OLLAMA_READ_TIMEOUT",
-    bounded_int_env("OLLAMA_TIMEOUT", 600, 1, 3600),
-    1,
-    3600,
-)
-# Keep this alias for existing configuration and tests.
-OLLAMA_TIMEOUT = OLLAMA_READ_TIMEOUT
+OLLAMA_READ_TIMEOUT = bounded_int_env("OLLAMA_READ_TIMEOUT", 600, 1, 3600)
 WAITING_TIME = bounded_int_env("RAG_WAITING_TIME", 60, 1, 3600)
 EMBED_BATCH_SIZE = bounded_int_env("RAG_EMBED_BATCH_SIZE", 16, 1, 128)
 

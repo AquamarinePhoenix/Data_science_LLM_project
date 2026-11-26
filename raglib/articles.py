@@ -235,10 +235,6 @@ def split_into_articles(
     return articles
 
 
-def read_law(path: Path) -> LawVersion:
-    return read_law_in_language(path, "lt")
-
-
 def read_law_in_language(path: Path, document_language: str = "lt") -> LawVersion:
     paragraphs = read_paragraphs(path)
     if document_language == "en":
