@@ -9,9 +9,7 @@ from raglib.articles import LawVersion, newest_version, read_all_laws
 from raglib.index import list_versions, load_index
 from raglib.keyword_mapping import (
     append_keyword_mappings,
-    append_keyword_mapping,
     deduplicate_keyword_mapping_file,
-    extract_keyword_mappings,
     extract_keyword_mappings_parallel,
 )
 from raglib.log import RECORDS_LOG_NAME, create_run_id, write_to_log
@@ -279,60 +277,6 @@ def command_retrieve(args: argparse.Namespace) -> None:
     run_retrieval_check(run_settings)
 
 
-def command_keyword_mapping(args: argparse.Namespace) -> None:
-    """Use the answer model to extract legal mappings, then append them."""
-    run_id = create_run_id()
-    text = args.mapping_text
-    if not text:
-        text = input("Text to analyze for keyword mappings: ").strip()
-    if not text:
-        raise ValueError("Please provide text to analyze.")
-
-    run_settings = make_run_settings(answer_model=args.answer_model)
-    installed = list_installed_models()
-    check_model_is_installed(
-        run_settings["answer_model"],
-        answer_model_names(installed),
-        "answer",
-    )
-    mappings = extract_keyword_mappings(text, run_settings["answer_model"])
-    if not mappings:
-        removed = deduplicate_keyword_mapping_file()
-        for duplicate in removed:
-            write_to_log(
-                "Deduplicated keyword mapping: removed duplicate "
-                f'for original_query "{duplicate.get("original_query", "")}".',
-                run_id,
-            )
-        print("No keyword mappings were found.")
-        return
-
-    added_count = 0
-    for mapping in mappings:
-        if append_keyword_mapping(
-            mapping["original_query"],
-            mapping["translated_query"],
-            mapping["keyword_mapped_en"],
-            mapping["keyword_mapped_lt"],
-        ):
-            added_count += 1
-            print(
-                f'Added keyword mapping: '
-                f'"{mapping["original_query"]}" -> '
-                f'EN: "{mapping["keyword_mapped_en"]}", '
-                f'LT: "{mapping["keyword_mapped_lt"]}".'
-            )
-    removed = deduplicate_keyword_mapping_file()
-    for duplicate in removed:
-        write_to_log(
-            "Deduplicated keyword mapping: removed duplicate "
-            f'for original_query "{duplicate.get("original_query", "")}".',
-            run_id,
-        )
-    if not added_count:
-        print("No new keyword mappings; all extracted mappings already exist.")
-
-
 def batch_mapping_progress(status: str, worker_id: int, input_index: int, input_count: int) -> None:
     """Print live status for each model worker."""
     if status == "started":
@@ -572,19 +516,9 @@ def build_parser() -> argparse.ArgumentParser:
         subparsers, "retrieve", "test retrieval only, without the answer model",
         command_retrieve, search_flags=True,
     )
-    mapping_parser = subparsers.add_parser(
-        "keyword-mapping",
-        help="use the answer model to extract and append keyword-to-legal-term mappings",
-    )
-    mapping_parser.add_argument("mapping_text", nargs="?", help="text to analyze")
-    add_answer_model_argument(mapping_parser)
-    set_command_defaults(
-        mapping_parser,
-        command_keyword_mapping,
-    )
     batch_parser = subparsers.add_parser(
         "keyword-mappings",
-        help="extract and append mappings from multiple texts in parallel",
+        help="use the answer model to extract keyword-to-legal-term mappings from one or more texts",
     )
     batch_parser.add_argument(
         "mapping_texts",

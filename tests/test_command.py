@@ -112,7 +112,7 @@ def test_every_command_has_the_flags_the_settings_need():
     parser = command.build_parser()
     commands = [
         ["build-index"], ["versions"], ["models"], ["ask", "q"], ["chat"], ["examples"], ["retrieve"],
-        ["keyword-mapping", "I was fired"], ["compare-summary"],
+        ["keyword-mappings", "I was fired"], ["compare-summary"],
     ]
     for argv in commands:
         args = parser.parse_args(argv)
@@ -154,42 +154,6 @@ def test_models_command_prints_installed_answer_and_embedding_models(calls, caps
 def test_build_index_builds_for_the_chosen_embedding_model(calls):
     run(["build-index", "--embedding-model", "bge-m3"])
     assert calls["build"] == ["bge-m3:latest"]
-
-
-def test_keyword_mapping_command_extracts_with_answer_model(tmp_path, monkeypatch, capsys):
-    mapping_file = tmp_path / "keyword_mapping.json"
-    monkeypatch.setattr(config, "KEYWORD_MAPPING_FILE", mapping_file)
-    monkeypatch.setattr(command, "list_installed_models", lambda: INSTALLED)
-    seen = []
-    monkeypatch.setattr(
-        command,
-        "extract_keyword_mappings",
-        lambda text, model: seen.append((text, model)) or [
-            {
-                "original_query": "fired",
-                "translated_query": "fired",
-                "keyword_mapped_en": "termination of employment",
-                "keyword_mapped_lt": "darbo sutarties nutraukimas",
-            }
-        ],
-    )
-
-    assert run([
-        "keyword-mapping",
-        "I was fired",
-        "--answer-model",
-        "gemma4:12b",
-    ]) == 0
-    assert seen == [("I was fired", "gemma4:12b")]
-    assert "Added keyword mapping" in capsys.readouterr().out
-    assert json.loads(mapping_file.read_text(encoding="utf-8")) == [
-        {
-            "original_query": "fired",
-            "translated_query": "fired",
-            "keyword_mapped_en": "termination of employment",
-            "keyword_mapped_lt": "darbo sutarties nutraukimas",
-        }
-    ]
 
 
 def test_batch_mapping_progress_names_worker_and_input(capsys):

@@ -102,7 +102,6 @@ python main.py chat               # several questions in a row
 python main.py examples           # run examples/questions.json, save results
 python main.py compare-summary    # the same 15 English questions, without then with the summary
 python main.py retrieve           # search only, no answer model, hit@5 per language
-python main.py keyword-mapping "I was fired without notice" --answer-model gemma4:12b
 python main.py keyword-mappings "I was fired" "I quit" "no longer available" --count 3 --answer-model gemma4:12b
 
 python main.py ask --valid-from 2026-06-07 "How long is paternity leave?"
@@ -142,7 +141,7 @@ original text. Both mapped legal terms are used as search-query variants.
 - Batch extraction runs through a pool of up to four model workers.
 - Batch workers print when they start and finish an input.
 - Normal `ask` and `chat` queries run mapping extraction before retrieval, using the selected answer model.
-- CLI: `python main.py keyword-mapping "I was fired without notice" --answer-model gemma4:12b`
+- CLI: `python main.py keyword-mappings "I was fired without notice" --answer-model gemma4:12b`
 - The answer model extracts original phrases and formal labour-law terms, then the program appends valid, deduplicated JSON rows.
 - After batch and normal question mapping, duplicate `original_query` rows are removed. The lowest JSON-list position wins, and removed duplicates are printed and written with `write_to_log`.
 - When an `ask` or `chat` query is processed, the JSON file is searched after deduplication. Matching `original_query` or `translated_query` text is replaced by `keyword_mapped_en` for English questions or `keyword_mapped_lt` for Lithuanian questions. The adjusted legal query is used for retrieval, while the original question is retained for the answer prompt and log record.

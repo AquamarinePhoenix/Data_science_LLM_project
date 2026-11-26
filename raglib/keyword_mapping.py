@@ -180,44 +180,6 @@ def save_keyword_mappings(mappings: list[dict], path: Path | None = None) -> Non
         file.write("\n")
 
 
-def append_keyword_mapping(
-    original_query: str,
-    translated_query: str,
-    keyword_mapped_en: str,
-    keyword_mapped_lt: str,
-    path: Path | None = None,
-) -> bool:
-    original = original_query.strip()
-    translated = translated_query.strip()
-    mapped_en = keyword_mapped_en.strip()
-    mapped_lt = keyword_mapped_lt.strip()
-    if not all((original, translated, mapped_en, mapped_lt)):
-        raise ValueError(
-            "original_query, translated_query, keyword_mapped_en and "
-            "keyword_mapped_lt are required."
-        )
-
-    mappings = load_keyword_mappings(path)
-    for mapping in mappings:
-        if (
-            mapping["original_query"].casefold() == original.casefold()
-            and mapping["keyword_mapped_en"].casefold() == mapped_en.casefold()
-            and mapping["keyword_mapped_lt"].casefold() == mapped_lt.casefold()
-        ):
-            return False
-
-    mappings.append(
-        {
-            "original_query": original,
-            "translated_query": translated,
-            "keyword_mapped_en": mapped_en,
-            "keyword_mapped_lt": mapped_lt,
-        }
-    )
-    save_keyword_mappings(mappings, path)
-    return True
-
-
 def append_keyword_mappings(
     mappings_to_add: list[dict],
     path: Path | None = None,
