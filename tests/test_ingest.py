@@ -45,6 +45,10 @@ def test_found_files_are_sorted():
     assert found == sorted(found)
 
 
+def test_english_mode_reads_only_the_english_word_file():
+    assert find_law_files(DOCS_DIR, "en") == [DOCS_DIR / "Lithuanian_Labour_Code_EN.docx"]
+
+
 def test_other_file_types_are_not_found(tmp_path):
     (tmp_path / "law.docx").write_bytes(b"x")
     (tmp_path / "notes.txt").write_text("x")

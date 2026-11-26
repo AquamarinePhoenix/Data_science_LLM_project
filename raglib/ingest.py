@@ -91,13 +91,6 @@ def find_law_files(docs_dir: Path, document_language: str = "lt") -> list[Path]:
         else:
             raise ValueError("document_language must be 'lt' or 'en'.")
 
-    if document_language == "en":
-        docx_files = [path for path in files if path.suffix.lower() == ".docx"]
-        if docx_files:
-            files = docx_files
-        if len(files) > 1:
-            files = [files[0]]
-
     if not files:
         raise FileNotFoundError(f"There are no .docx or .pdf files in {docs_dir}")
     return files
