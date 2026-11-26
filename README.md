@@ -102,7 +102,6 @@ python main.py chat               # several questions in a row
 python main.py examples           # run examples/questions.json, save results
 python main.py compare-summary    # the same 15 English questions, without then with the summary
 python main.py retrieve           # search only, no answer model, hit@5 per language
-python main.py keyword-mapping "I was fired without notice" --answer-model gemma4:12b
 python main.py keyword-mappings "I was fired" "I quit" "no longer available" --count 3 --answer-model gemma4:12b
 
 python main.py ask --valid-from 2026-06-07 "How long is paternity leave?"
@@ -120,7 +119,7 @@ python -m pytest -q               # tests, no Ollama needed
 | Default | `gemma4:12b` | `qwen3-embedding:0.6b` |
 | Menu | option 1, numbered list of installed models | same |
 | Flag | `--answer-model` | `--embedding-model` |
-| Env variable | `ANSWER_MODEL` (old `OLLAMA_MODEL` still works) | `EMBEDDING_MODEL` |
+| Env variable | `ANSWER_MODEL` | `EMBEDDING_MODEL` |
 
 Example: `python main.py ask --answer-model qwen3:4b --embedding-model bge-m3 "..."`
 
@@ -142,7 +141,7 @@ original text. Both mapped legal terms are used as search-query variants.
 - Batch extraction runs through a pool of up to four model workers.
 - Batch workers print when they start and finish an input.
 - Normal `ask` and `chat` queries run mapping extraction before retrieval, using the selected answer model.
-- CLI: `python main.py keyword-mapping "I was fired without notice" --answer-model gemma4:12b`
+- CLI: `python main.py keyword-mappings "I was fired without notice" --answer-model gemma4:12b`
 - The answer model extracts original phrases and formal labour-law terms, then the program appends valid, deduplicated JSON rows.
 - After batch and normal question mapping, duplicate `original_query` rows are removed. The lowest JSON-list position wins, and removed duplicates are printed and written with `write_to_log`.
 - When an `ask` or `chat` query is processed, the JSON file is searched after deduplication. Matching `original_query` or `translated_query` text is replaced by `keyword_mapped_en` for English questions or `keyword_mapped_lt` for Lithuanian questions. The adjusted legal query is used for retrieval, while the original question is retained for the answer prompt and log record.
@@ -183,7 +182,7 @@ All settings are in `raglib/config.py`. Each one can be set with an environment 
 | Answer model | `ANSWER_MODEL` | `gemma4:12b` |
 | Embedding model | `EMBEDDING_MODEL` | `qwen3-embedding:0.6b` |
 | Ollama connection timeout (seconds) | `OLLAMA_CONNECT_TIMEOUT` | 10 |
-| Ollama response/read timeout (seconds) | `OLLAMA_READ_TIMEOUT` / legacy `OLLAMA_TIMEOUT` | 600 |
+| Ollama response/read timeout (seconds) | `OLLAMA_READ_TIMEOUT` | 600 |
 | Interactive menu inactivity timeout (seconds) | `RAG_WAITING_TIME` | 60 |
 | Passages returned | `RAG_TOP_K` | 5 |
 | Minimum top cosine similarity for relevant retrieval | `RAG_MIN_VECTOR_SIMILARITY` | 0.65 |

@@ -7,7 +7,7 @@ import pytest
 from raglib import config
 
 ENV_NAMES = [
-    "ANSWER_MODEL", "OLLAMA_MODEL", "EMBEDDING_MODEL", "OLLAMA_TIMEOUT",
+    "ANSWER_MODEL", "EMBEDDING_MODEL",
     "OLLAMA_CONNECT_TIMEOUT", "OLLAMA_READ_TIMEOUT",
     "RAG_TOP_K", "OLLAMA_TEMPERATURE", "RAG_WAITING_TIME",
     "RAG_DOCUMENT_LANGUAGE", "OLLAMA_NUM_CTX", "OLLAMA_NUM_PREDICT",
@@ -42,26 +42,9 @@ def test_answer_model_env_variable_overrides_default(reload_config, monkeypatch)
     assert reload_config().ANSWER_MODEL == "llama3:8b"
 
 
-def test_old_ollama_model_env_variable_still_works(reload_config, monkeypatch):
-    monkeypatch.setenv("OLLAMA_MODEL", "old-model:1b")
-    assert reload_config().ANSWER_MODEL == "old-model:1b"
-
-
-def test_answer_model_env_beats_old_ollama_model_env(reload_config, monkeypatch):
-    monkeypatch.setenv("ANSWER_MODEL", "new:1b")
-    monkeypatch.setenv("OLLAMA_MODEL", "old:1b")
-    assert reload_config().ANSWER_MODEL == "new:1b"
-
-
 def test_embedding_model_env_variable_overrides_default(reload_config, monkeypatch):
     monkeypatch.setenv("EMBEDDING_MODEL", "bge-m3")
     assert reload_config().EMBEDDING_MODEL == "bge-m3"
-
-
-def test_timeout_defaults_to_600_and_env_overrides(reload_config, monkeypatch):
-    assert reload_config().OLLAMA_TIMEOUT == 600
-    monkeypatch.setenv("OLLAMA_TIMEOUT", "30")
-    assert reload_config().OLLAMA_TIMEOUT == 30
 
 
 def test_read_and_connect_timeout_defaults_and_overrides(reload_config, monkeypatch):
