@@ -228,13 +228,11 @@ All raw `.docx` and `.pdf` source files are kept directly in `docs/`.
 | `AR_2026-11-01.pdf` | 2026-11-01 to 2026-12-31 (newest, includes amending law XV-1058) | [Seimas legal register](https://e-seimas.lrs.lt/portal/legalAct/lt/TAD/10c6bfd07bd511e6a0f68fd135e6f40c/pKEWaaDDLH) |
 | `darbo_kodeksas_etar_2026-06-07_iki_2026-10-31.docx` | 2026-06-07 to 2026-10-31 | [TAR register](https://www.e-tar.lt/portal/lt/legalAct/f6d686707e7011e6b969d7ae07280e89/asr), [Word export](https://www.e-tar.lt/rs/actualedition/f6d686707e7011e6b969d7ae07280e89/jlrUauipfr/format/MSO2010_DOCX/) |
 | `Lithuanian_Labour_Code_EN.docx` | English consolidated translation, from 2027-01-01 | Team's unofficial English translation |
-| `Lithuanian_Labour_Code_EN.pdf` | English consolidated translation, from 2027-01-01 | Team's unofficial English translation |
 | `darbo_kodeksas_261101.docx` | Amending law XV-1058 | Reference only; not used as an indexed Labour Code |
 
 Before the menu or questions, select LT or EN. LT indexing reads the two official
-Lithuanian sources. EN indexing uses the English DOCX by preference and falls
-back to the English PDF. The amending-law and PDF duplicate sources are excluded
-by the language-specific source selector. LT and EN indices are cached separately.
+Lithuanian sources. EN indexing reads the English DOCX. The amending law is
+excluded by the language-specific source selector. LT and EN indices are cached separately.
 
 To use a new version, put the `.docx` or `.pdf` in `docs/` and run `build-index`. If `docs/` changes, the program asks for a rebuild.
 
