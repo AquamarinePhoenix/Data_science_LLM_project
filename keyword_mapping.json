@@ -1,5 +1,11 @@
 [
   {
+    "original_query": "gerti alkoholį darbo metu",
+    "translated_query": "drinking alcohol during work",
+    "keyword_mapped_en": "alcohol consumption during work hours",
+    "keyword_mapped_lt": "alkoholio vartojimas darbo metu"
+  },
+  {
     "original_query": "suserga",
     "translated_query": "gets sick",
     "keyword_mapped_en": "sick leave",

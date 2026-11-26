@@ -2,38 +2,209 @@
 
 This is a local question-answering program for the Lithuanian Labour Code (Nr. XII-2603). The law itself is in Lithuanian. We can ask in English or in Lithuanian and the answer comes back in the language of the question. Everything runs on our own computer through [Ollama](https://ollama.com/). This is a university course project, so it is a prototype and not a legal service.
 
+## Features
+
+| Name | Purpose | Description |
+|---|---|---|
+| Lithuanian and English questions | Help users find information in the Labour Code. | Accepts questions in English or Lithuanian and responds in the detected question language using the selected language's law documents. |
+| Law document indexing | Make law text searchable. | Reads supported DOCX and PDF sources, identifies versions and articles, splits articles into passages, creates embeddings with Ollama, and saves an index. |
+| Version-aware search | Retrieve rules from the relevant version of the Code. | Lists available versions, uses the newest by default, and supports selecting an older version without mixing passages across versions. |
+| Local model selection | Let users choose the models used for answers and retrieval. | Uses Ollama models available on the local machine; checks model availability and capabilities and supports menu, CLI, and environment configuration. |
+| Ask and chat | Answer one question or handle several in a session. | `ask` processes one question; `chat` keeps prompting until the user exits. Answers are based on retrieved excerpts, not outside knowledge. |
+| Evidence quotes and verification | Show the legal text supporting an answer. | Checks quoted text against retrieved passages, marks quotes as verified or unverified, and can add an exact quote from a cited article if needed. |
+| English plain-language summary | Explain cited Lithuanian legal text to English readers. | Adds a configurable-length “Meaning (not an official translation)” line to English answers; can be disabled. |
+| Search enhancements | Improve retrieval when questions use different wording from the Code. | Supports saved legal-term mappings, optional English-to-Lithuanian term expansion, a word-overlap score bonus, and cross-encoder reranking. |
+| Keyword mapping | Map everyday phrases to formal labour-law terms. | Extracts and stores bilingual mappings from text; supports single-item and parallel batch processing, and applies matching mappings to `ask` and `chat` questions before retrieval. |
+| Example questions | Run the configured example set. | Answers the sample questions, compares retrieved and expected articles, and saves the results. |
+| Summary comparison | Compare English answers with and without summaries. | Runs the English examples in both modes and reports answer and summary measurements. |
+| Retrieval evaluation | Inspect retrieval without generating answers. | Tests retrieval against the examples and reports retrieved articles and hit totals. |
+| Project information commands | Inspect the available sources and local models. | `versions` lists law versions; `models` lists installed Ollama models and their answer or embedding capabilities. |
+| Run records and logs | Keep outputs for review and evaluation. | Saves question records, retrieval details, models and settings, quote checks, timing, token counts, and evaluation results under `logs/`. |
+| Configurable operation | Adapt the application to a local setup. | Supports environment-variable and `.env` configuration for models, document language, retrieval behavior, timeouts, context limits, and summary settings. |
+
 ## Architecture
 
-1. **Reading** - we read the consolidated `.docx` and `.pdf` law files in `docs/` and find their version dates, for example `Suvestinė redakcija nuo 2026-11-01 iki 2026-12-31`.
-2. **Cleaning and splitting** - we remove amendment notes, page numbers and headings, then split the Code into articles (`36 straipsnis. ...`). Article `72¹` stays `72¹`.
-3. **Passages** - a long article is split into passages of at most 1800 characters. Every passage keeps its article number, title and version.
-4. **Embeddings** - Ollama embeds the passages (default `qwen3-embedding:0.6b`). We save the vectors with numpy.
-5. **Retrieval** - we use cosine similarity over the passages of one law version (the newest by default). Old and new versions are never mixed.
-6. **Generation** - an Ollama answer model (default `gemma4:12b`) answers only from the retrieved text and must add a short quote from a cited article.
-7. **Quote check** - we compare each quote with the retrieved text and mark it verified or NOT VERIFIED.
-8. **Storage** - the index is in `index/<embedding model>/`. Every question is saved to `logs/qa_log.jsonl`.
+This page follows the execution paths that start in `main.py`. The application
+uses a local retrieval-augmented generation (RAG) pipeline: it searches indexed
+Labour Code passages, asks a local Ollama model to answer from those passages,
+checks the answer's legal quotes, and saves a record of the run.
 
-### Pipeline
+### 1. Process startup and dispatch
 
-`raglib/pipeline.py` runs the steps in order and logs each one as a numbered stage. Every file reads top to bottom in the order things happen.
+`main.py` calls `main()` when run as a script.
 
-**Build the index** (`python main.py build-index`)
+1. **Read command-line arguments.** `main()` uses the supplied `argv`, or the
+   process arguments when none are supplied.
+2. **Check the configured Ollama models.** Before either interactive or CLI
+   operation, `check_required_models()` contacts Ollama, lists installed
+   models, and checks that the configured embedding and answer models have the
+   required capabilities. A recognized configuration or connection error is
+   printed to standard error and the process exits with status 1.
+3. **Choose the execution mode.**
+   - With arguments, `main()` passes them to `raglib.command.run()`. The CLI
+     parser selects a command and its handler. Expected command errors are
+     printed to standard error and return status 1.
+   - Without arguments, `main()` enters `main_process()` and opens the
+     interactive menu.
 
-| Stage | What happens | File |
-|---|---|---|
-| 1. Read law files | read `.docx` / `.pdf`, clean, split into articles | `ingest.py`, `articles.py` |
-| 2. Split into passages | long articles become several passages | `chunking.py` |
-| 3. Embed passages | Ollama embeds every passage | `ollama_client.py` |
-| 4. Save index | vectors and metadata saved, file fingerprint stored | `index.py` |
+The model check happens before command dispatch, including for informational
+commands. The interactive path calls `install_requirements()` from
+`main_process()` before displaying the menu; CLI commands do not call this
+installer and expect their runtime dependencies to be installed already.
 
-**Ask a question** (`python main.py ask ...`)
+### 2. Interactive menu
 
-| Stage | What happens | File |
-|---|---|---|
-| 1. Search | embed the question, rank passages | `search.py` |
-| 2. Ask the answer model | prompt with the excerpts, get the answer | `answer.py` |
-| 3. Check quotes | find each quote, check it, add a missing one | `quotes.py` |
-| 4. Save record | append the record to `logs/qa_log.jsonl` | `log.py` |
+The menu is a user interface over the same command handlers as the CLI.
+
+1. Install runtime dependencies from `requirements.txt`.
+2. Start with the configured answer and embedding models.
+3. Ask the user to select Lithuanian (`lt`) or English (`en`) source documents.
+4. Call `ensure_document_index()` for the selected language and embedding
+   model. A current index is loaded; a missing or outdated one is built and
+   then loaded.
+5. Show the menu and wait up to `RAG_WAITING_TIME` seconds for a choice.
+   Inactivity exits the menu.
+6. Dispatch the selected action:
+   - **Choose models:** list installed models with the needed capability.
+   - **Build index:** explicitly rebuild the index for the selected language
+     and embedding model.
+   - **Ask a question:** collect a question and call the `ask` command handler.
+   - **Append keyword mappings in batch:** collect a count and input texts,
+     then call the batch mapping handler.
+   - **Run example questions:** call the examples handler.
+   - **Exit:** end the menu.
+
+The menu catches the application's expected input and runtime errors, displays
+them, and returns to the menu.
+
+### 3. Configuration and run settings
+
+`raglib.config` loads `.env` values and provides defaults for document and index
+folders, models, language, retrieval options, timeouts, and answer generation.
+For each command, `make_run_settings()` combines CLI options with those
+defaults. Model names are normalized, and commands that need an answer model
+or embedding model check the selected models against Ollama's installed
+capabilities.
+
+Document language and answer language are separate: document language chooses
+which source files and index to use; answer language is detected from the
+question.
+
+### 4. Building and checking the search index
+
+The `build-index` command runs the four numbered stages in
+`raglib.pipeline.build_search_index()`.
+
+1. **Read law files.** `raglib.ingest` selects supported `.docx` or `.pdf`
+   sources for the chosen document language and extracts paragraphs. It
+   normalizes text, joins PDF lines, and preserves superscript article-number
+   digits where present.
+2. **Identify versions and articles.** `raglib.articles` reads the version
+   dates, removes amendment notes and non-Code sections, and groups the
+   remaining text into numbered articles with titles. Article numbers such as
+   `72¹` are kept intact.
+3. **Split into passages.** `raglib.chunking` keeps short articles together
+   and splits long ones at paragraph or sentence boundaries. Each passage
+   retains its article, source, and version metadata.
+4. **Embed passages.** `raglib.ollama_client` sends passage texts to the
+   selected Ollama embedding model and returns normalized vectors.
+5. **Save the index.** `raglib.index` saves vectors to `embeddings.npy` and
+   metadata to `index.json` in an embedding-model-specific folder. Metadata
+   includes source versions, passage information, settings, and SHA-256
+   fingerprints of the source files.
+
+Before a question is answered, `ensure_document_index()` loads the matching
+language/model index and checks it. It reports an error if files have changed,
+been added or removed, if the chunk-size setting differs, or if the stored
+metadata and vectors do not match. The interactive startup path builds the
+index when it is missing or stale, then loads and checks it again.
+
+### 5. One-question answering pipeline
+
+`ask` and each question in `chat` call
+`raglib.pipeline.ask_question()`. The numbered stages are written to the run
+log.
+
+1. **Prepare the query.** For `ask` and `chat`, the answer model extracts
+   possible legal-term mappings from the question. Valid new mappings are
+   appended to `keyword_mapping.json`, duplicate original queries are removed,
+   and any existing matching mappings are applied to the retrieval query.
+   The original wording remains the question given to the answer model and
+   saved in the record. Other workflows, such as examples and retrieval
+   evaluation, do not run this mapping-extraction step.
+2. **Select the law version and search.** `raglib.search` selects the version
+   requested with `--valid-from`, or the newest indexed version by default.
+   It embeds the query (and any configured variants), scores only passages
+   from that version by cosine similarity, and returns the top passages.
+   Optional settings expand English terms into Lithuanian keywords and add a
+   word-overlap bonus. Cross-encoder reranking is enabled by default and can
+   be disabled per command or through configuration.
+3. **Handle low-confidence retrieval.** If the best embedding similarity is
+   below `RAG_MIN_VECTOR_SIMILARITY`, the pipeline skips answer generation and
+   returns a language-appropriate no-relevant-passage response asking for a
+   more specific question.
+4. **Generate an answer.** Otherwise, `raglib.answer` detects the question
+   language, builds a prompt containing the selected version and retrieved
+   excerpts, and respects the configured prompt-size limit. The answer model
+   is instructed to rely only on those excerpts, cite articles, copy evidence
+   exactly, and state when the excerpts do not answer the question. English
+   answers include the plain-language summary instruction unless summaries
+   are disabled.
+5. **Check quotes and complete the response.** `raglib.quotes` checks citations
+   and quotes against the passages actually used in the prompt. If no quote
+   verifies, it can append an exact quote from a cited retrieved article.
+   English answers can receive a missing summary line. If no verified quote
+   establishes an answer, the response can ask the user to clarify the
+   question. A general-information, not-legal-advice notice is included.
+6. **Create and save the record.** The pipeline records the original question,
+   detected language, selected law version, search queries and settings,
+   retrieved passages and whether they were used in the prompt, answer,
+   quote-check results, models, summary status, elapsed time, token counts,
+   and output statistics. `raglib.log` appends one JSON object per line to
+   `logs/qa_log.jsonl`. The command handler prints the answer, sources, quote
+   checks, notice, and run statistics.
+
+### 6. Other command workflows
+
+All commands are registered in `raglib.command.build_parser()`.
+
+| Command | Execution flow |
+|---|---|
+| `build-index` | Validate the selected embedding model and run the index-building stages. |
+| `ask` | Ensure an index is available, process one question through the answering pipeline, and print the result. |
+| `chat` | Ensure an index once, then process each entered question through the answering pipeline until the user exits. |
+| `examples` | Load the example questions and index, process each question, compare retrieved articles with expected articles, print a summary, and save a timestamped results file. |
+| `compare-summary` | Process English examples twice (summary off, then on), compare answer and summary measurements, and save the comparison results. |
+| `retrieve` | Search for example questions without calling the answer model; report retrieved articles and hit totals, and save results. |
+| `keyword-mapping` | Ask the answer model to extract mappings from one input, validate and append new rows, and deduplicate the mapping file. |
+| `keyword-mappings` | Extract mappings from multiple inputs concurrently (up to four workers), report progress, append new rows, and deduplicate the mapping file. |
+| `versions` | List indexed law versions, or read the source documents to list versions if no index exists. |
+| `models` | List installed Ollama models that support answering or embedding. |
+
+### 7. Main modules and persisted data
+
+- `main.py` handles startup, model checks, menu input, and dispatch.
+- `raglib.command` defines CLI arguments, validates run settings, calls
+  workflows, and formats command output.
+- `raglib.pipeline` coordinates numbered index and answer stages, plus example
+  and evaluation workflows.
+- `raglib.ingest`, `raglib.articles`, and `raglib.chunking` turn source files
+  into versioned passages.
+- `raglib.index` and `raglib.ollama_client` store and load vectors and metadata
+  and communicate with the local Ollama service.
+- `raglib.search` retrieves and ranks passages; `raglib.cross_encoder` provides
+  optional second-stage reranking.
+- `raglib.keyword_mapping` extracts, stores, deduplicates, and applies legal
+  term mappings.
+- `raglib.answer`, `raglib.quotes`, and `raglib.summary` generate and check the
+  user-facing answer.
+- `raglib.log` writes run logs, question records, and timestamped result files.
+
+Indexes are stored under `index/`, separated by embedding model and document
+language. Keyword mappings are stored in `keyword_mapping.json`. Run-stage
+messages go to `logs/run_log.txt`; question records go to
+`logs/qa_log.jsonl`; example and evaluation commands write timestamped JSON
+files under `logs/`.
 
 ## Requirements
 
@@ -63,9 +234,9 @@ pip install -r requirements.txt
 pip install -e ".[dev]"
 ```
 
-When started with `python main.py`, the program also installs the runtime
-dependencies from `requirements.txt` before opening the menu or running a
-command.
+When started without a CLI command, the program installs the runtime
+dependencies from `requirements.txt` before opening the interactive menu.
+CLI commands assume the runtime dependencies are already installed.
 
 **Models (both systems)**
 
