@@ -72,7 +72,7 @@ def test_numeric_hyperparameters_are_clamped_to_upper_limits(reload_config, monk
 
 
 def test_vector_similarity_threshold_defaults_and_env_override(reload_config, monkeypatch):
-    assert reload_config().RAG_MIN_VECTOR_SIMILARITY == 0.60
+    assert reload_config().RAG_MIN_VECTOR_SIMILARITY == 0.55
     monkeypatch.setenv("RAG_MIN_VECTOR_SIMILARITY", "0.72")
     assert reload_config().RAG_MIN_VECTOR_SIMILARITY == 0.72
 

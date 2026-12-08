@@ -266,7 +266,7 @@ def read_law_in_language(path: Path, document_language: str = "lt") -> LawVersio
         groups = group_english_paragraphs_by_article(code_paragraphs)
         articles = []
         for number, title, body in groups:
-            text = "\n".join(body).strip()
+            text = remove_amendment_notes(body)
             if not text:
                 continue
             articles.append(
