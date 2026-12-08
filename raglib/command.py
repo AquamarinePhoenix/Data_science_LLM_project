@@ -402,7 +402,7 @@ def add_search_arguments(parser: argparse.ArgumentParser) -> None:
         "--keyword-bonus",
         action="store_true",
         default=None,
-        help="add a word-overlap bonus (off by default)",
+        help="use a word-overlap bonus (on by default)",
     )
     cross_encoder = parser.add_mutually_exclusive_group()
     cross_encoder.add_argument(

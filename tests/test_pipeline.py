@@ -368,12 +368,12 @@ def test_ask_question_logs_question_and_generated_answer(ask_setup, quiet_logs):
 def test_ask_question_skips_answer_model_below_similarity_threshold(
     ask_setup, quiet_logs, monkeypatch
 ):
-    monkeypatch.setattr(config, "RAG_MIN_VECTOR_SIMILARITY", 0.65)
+    monkeypatch.setattr(config, "RAG_MIN_VECTOR_SIMILARITY", 0.60)
     ask_setup["answer"].clear()
     def low_similarity_primary(question, settings, metadata, embeddings):
         return (
             VERSION,
-            [{"chunk_id": "36-0", "article": "36", "title": "Probation", "embedding_score": 0.64, "score": 0.64}],
+            [{"chunk_id": "36-0", "article": "36", "title": "Probation", "embedding_score": 0.59, "score": 0.59}],
             ["query"],
         )
     monkeypatch.setattr(pipeline, "primary_search_with_settings", low_similarity_primary)

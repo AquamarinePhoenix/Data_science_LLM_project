@@ -1,5 +1,23 @@
 [
   {
+    "original_query": "leidžiama darbe rūkyti",
+    "translated_query": "allowed to smoke at work",
+    "keyword_mapped_en": "smoking in the workplace",
+    "keyword_mapped_lt": "rūkymas darbo vietoje"
+  },
+  {
+    "original_query": "pavargęs",
+    "translated_query": "tired",
+    "keyword_mapped_en": "occupational health and safety",
+    "keyword_mapped_lt": "darbo sauga ir sveikata"
+  },
+  {
+    "original_query": "miegoti darbe",
+    "translated_query": "sleeping at work",
+    "keyword_mapped_en": "rest periods",
+    "keyword_mapped_lt": "poilsniai"
+  },
+  {
     "original_query": "žmogui, kuris dirba",
     "translated_query": "for a person who works",
     "keyword_mapped_en": "employee",

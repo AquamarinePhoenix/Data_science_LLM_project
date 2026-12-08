@@ -356,7 +356,7 @@ All settings are in `raglib/config.py`. Each one can be set with an environment 
 | Ollama response/read timeout (seconds) | `OLLAMA_READ_TIMEOUT` | 600 |
 | Interactive menu inactivity timeout (seconds) | `RAG_WAITING_TIME` | 60 |
 | Passages returned | `RAG_TOP_K` | 5 |
-| Minimum top cosine similarity for relevant retrieval | `RAG_MIN_VECTOR_SIMILARITY` | 0.65 |
+| Minimum top cosine similarity for relevant retrieval | `RAG_MIN_VECTOR_SIMILARITY` | 0.60 |
 | Cross-encoder reranking | `RAG_USE_CROSS_ENCODER` | true |
 | Cross-encoder model | `RAG_CROSS_ENCODER_MODEL` | `cross-encoder/ms-marco-MiniLM-L-6-v2` |
 | Embedding candidates reranked by cross-encoder | `RAG_CROSS_ENCODER_CANDIDATES` | 20 |
