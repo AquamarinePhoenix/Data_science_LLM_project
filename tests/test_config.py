@@ -13,7 +13,8 @@ ENV_NAMES = [
     "RAG_DOCUMENT_LANGUAGE", "OLLAMA_NUM_CTX", "OLLAMA_NUM_PREDICT",
     "RAG_MAX_CONTEXT_CHARS", "RAG_CHUNK_CHARS", "RAG_MIN_VECTOR_SIMILARITY",
     "RAG_USE_CROSS_ENCODER", "RAG_CROSS_ENCODER_MODEL",
-    "RAG_CROSS_ENCODER_CANDIDATES", "RAG_USE_SUMMARY", "RAG_SUMMARY_MIN_WORDS",
+    "RAG_CROSS_ENCODER_CANDIDATES", "RAG_USE_SUMMARY", "RAG_USE_KEYWORD_BONUS",
+    "RAG_SUMMARY_MIN_WORDS",
     "RAG_SUMMARY_MAX_WORDS",
 ]
 
@@ -71,7 +72,7 @@ def test_numeric_hyperparameters_are_clamped_to_upper_limits(reload_config, monk
 
 
 def test_vector_similarity_threshold_defaults_and_env_override(reload_config, monkeypatch):
-    assert reload_config().RAG_MIN_VECTOR_SIMILARITY == 0.65
+    assert reload_config().RAG_MIN_VECTOR_SIMILARITY == 0.60
     monkeypatch.setenv("RAG_MIN_VECTOR_SIMILARITY", "0.72")
     assert reload_config().RAG_MIN_VECTOR_SIMILARITY == 0.72
 
@@ -80,6 +81,12 @@ def test_cross_encoder_defaults_on_and_can_be_disabled(reload_config, monkeypatc
     assert reload_config().USE_CROSS_ENCODER is True
     monkeypatch.setenv("RAG_USE_CROSS_ENCODER", "false")
     assert reload_config().USE_CROSS_ENCODER is False
+
+
+def test_keyword_bonus_defaults_on_and_can_be_disabled(reload_config, monkeypatch):
+    assert reload_config().USE_KEYWORD_BONUS is True
+    monkeypatch.setenv("RAG_USE_KEYWORD_BONUS", "false")
+    assert reload_config().USE_KEYWORD_BONUS is False
 
 
 def test_menu_waiting_time_defaults_to_60_and_env_overrides(reload_config, monkeypatch):

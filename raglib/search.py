@@ -228,6 +228,38 @@ def search(
     top_k = top_k or config.TOP_K
     if use_cross_encoder is None:
         use_cross_encoder = config.USE_CROSS_ENCODER
+    version, candidates, queries = primary_search(
+        question,
+        metadata,
+        embeddings,
+        embedding_model,
+        valid_from=valid_from,
+        top_k=top_k,
+        use_word_list=use_word_list,
+        use_keyword_bonus=use_keyword_bonus,
+        use_cross_encoder=use_cross_encoder,
+    )
+    if use_cross_encoder:
+        candidates = rerank_results(question, candidates)
+    results = candidates[:top_k]
+    return version, results, queries
+
+
+def primary_search(
+    question: str,
+    metadata: dict,
+    embeddings: np.ndarray,
+    embedding_model: str,
+    valid_from: str | None = None,
+    top_k: int | None = None,
+    use_word_list: bool = False,
+    use_keyword_bonus: bool = False,
+    use_cross_encoder: bool | None = None,
+) -> tuple[dict, list[dict], list[str]]:
+    """Score passages by embeddings and optional keyword overlap before reranking."""
+    top_k = top_k or config.TOP_K
+    if use_cross_encoder is None:
+        use_cross_encoder = config.USE_CROSS_ENCODER
     version = choose_version(metadata, valid_from)
     # Only this version's passages are scored, so old and new rules are never mixed.
     rows = rows_of_version(metadata, version)
@@ -248,7 +280,4 @@ def search(
         keyword_scores,
         candidate_count,
     )
-    if use_cross_encoder:
-        candidates = rerank_results(question, candidates)
-    results = candidates[:top_k]
-    return version, results, queries
+    return version, candidates, queries

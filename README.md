@@ -356,7 +356,7 @@ All settings are in `raglib/config.py`. Each one can be set with an environment 
 | Ollama response/read timeout (seconds) | `OLLAMA_READ_TIMEOUT` | 600 |
 | Interactive menu inactivity timeout (seconds) | `RAG_WAITING_TIME` | 60 |
 | Passages returned | `RAG_TOP_K` | 5 |
-| Minimum top cosine similarity for relevant retrieval | `RAG_MIN_VECTOR_SIMILARITY` | 0.65 |
+| Minimum top cosine similarity for relevant retrieval | `RAG_MIN_VECTOR_SIMILARITY` | 0.60 |
 | Cross-encoder reranking | `RAG_USE_CROSS_ENCODER` | true |
 | Cross-encoder model | `RAG_CROSS_ENCODER_MODEL` | `cross-encoder/ms-marco-MiniLM-L-6-v2` |
 | Embedding candidates reranked by cross-encoder | `RAG_CROSS_ENCODER_CANDIDATES` | 20 |
@@ -406,6 +406,50 @@ Lithuanian sources. EN indexing reads the English DOCX. The amending law is
 excluded by the language-specific source selector. LT and EN indices are cached separately.
 
 To use a new version, put the `.docx` or `.pdf` in `docs/` and run `build-index`. If `docs/` changes, the program asks for a rebuild.
+
+
+## Training, Validation and Evaluation
+
+This project does not train or fine-tune a language model. It uses
+pretrained Ollama models for embedding generation and answer generation.
+
+The Labour Code documents are the knowledge source of the RAG system.
+They are processed, split into passages, converted into embeddings,
+and stored in a searchable index. They are not used to train the
+language model.
+
+### Evaluation questions
+
+The file `examples/questions.json` contains 19 predefined questions:
+15 in English and 4 in Lithuanian.
+
+These questions are evaluation data, not training data. They are
+used to assess whether the retrieval system finds the expected
+Labour Code articles and whether the system produces relevant answers.
+
+Each question includes an expected article number, where applicable.
+The question about annual car tax is intentionally included as a
+negative example because this topic is not covered by the Labour Code.
+
+### Evaluation methodology
+
+The same predefined questions are used to compare retrieval
+configurations under consistent conditions.
+
+The baseline uses plain embedding search. An alternative
+configuration enables a Lithuanian legal-term word list and
+a word-overlap score bonus.
+
+Retrieval results are evaluated by checking whether the expected
+article appears among the top 5 retrieved articles (Hit@5).
+Questions that are not covered by the Labour Code are excluded
+from Hit@5 calculations.
+
+The system also records retrieval results, model settings,
+and answer outputs for further inspection and error analysis.
+
+The evaluation questions are not used to train or fine-tune
+the language model.
 
 ## Measured retrieval
 

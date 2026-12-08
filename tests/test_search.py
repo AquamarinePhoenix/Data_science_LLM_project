@@ -183,9 +183,9 @@ def test_baseline_is_true_only_when_both_options_are_off():
 
 
 def test_retrieval_is_low_confidence_below_configured_threshold(monkeypatch):
-    monkeypatch.setattr(config, "RAG_MIN_VECTOR_SIMILARITY", 0.65)
-    assert retrieval_is_low_confidence([{"embedding_score": 0.64}]) is True
-    assert retrieval_is_low_confidence([{"embedding_score": 0.65}]) is False
+    monkeypatch.setattr(config, "RAG_MIN_VECTOR_SIMILARITY", 0.60)
+    assert retrieval_is_low_confidence([{"embedding_score": 0.59}]) is True
+    assert retrieval_is_low_confidence([{"embedding_score": 0.60}]) is False
     assert retrieval_is_low_confidence([{"embedding_score": 0.72}]) is False
 
 

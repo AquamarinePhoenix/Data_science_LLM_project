@@ -76,10 +76,9 @@ CROSS_ENCODER_CANDIDATES = bounded_int_env(
     100,
 )
 
-# The baseline is plain embedding search. These two optional changes are off by default
-# and are only switched on to compare them with the baseline.
+# The word list is optional; the keyword bonus is enabled by default.
 USE_WORD_LIST = os.getenv("RAG_USE_WORD_LIST", "false").lower() == "true"
-USE_KEYWORD_BONUS = os.getenv("RAG_USE_KEYWORD_BONUS", "false").lower() == "true"
+USE_KEYWORD_BONUS = os.getenv("RAG_USE_KEYWORD_BONUS", "true").lower() == "true"
 KEYWORD_WEIGHT = float(os.getenv("RAG_KEYWORD_WEIGHT", "0.25"))
 
 # Used only when USE_WORD_LIST is on. The list is deliberately general.
