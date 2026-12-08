@@ -274,6 +274,25 @@ def test_real_english_document_parses_articles():
     assert law.articles[0].number == "1"
 
 
+def test_english_amendment_notes_are_removed_without_losing_article_text():
+    law = read_law_in_language(
+        config.DOCS_DIR / "Lithuanian_Labour_Code_EN.docx",
+        "en",
+    )
+    markers = (
+        "Amendments to the Article",
+        "Amendments to the paragraph",
+        "Amendments to the point",
+        "Amendments to the clause",
+    )
+    for article in law.articles:
+        assert not any(marker in article.text for marker in markers), article.number
+
+    article_58 = find_article(law, "58")
+    assert "absence from work for the whole working day or shift" in article_58.text
+    assert "other breaches by which the employee's work duties are grossly breached" in article_58.text
+
+
 def test_two_files_with_the_same_valid_from_date_raise_value_error(tmp_path):
     source = config.DOCS_DIR / "darbo_kodeksas_etar_2026-06-07_iki_2026-10-31.docx"
     first = tmp_path / "kodeksas_a.docx"

@@ -1,5 +1,71 @@
 [
   {
+    "original_query": "praleisti dienų",
+    "translated_query": "miss days",
+    "keyword_mapped_en": "absence from work",
+    "keyword_mapped_lt": "nebuvimas darbe"
+  },
+  {
+    "original_query": "neatleistam iš darbo",
+    "translated_query": "not fired from work",
+    "keyword_mapped_en": "termination of employment",
+    "keyword_mapped_lt": "darbo sutarties nutraukimas"
+  },
+  {
+    "original_query": "nepranešus vadovui",
+    "translated_query": "without notifying the supervisor",
+    "keyword_mapped_en": "absence without notice",
+    "keyword_mapped_lt": "nepranešus apie nebuvimą"
+  },
+  {
+    "original_query": "not get fired",
+    "translated_query": "not get fired",
+    "keyword_mapped_en": "termination of employment",
+    "keyword_mapped_lt": "darbo sutarties nutraukimas"
+  },
+  {
+    "original_query": "without telling the boss",
+    "translated_query": "without telling the boss",
+    "keyword_mapped_en": "unauthorized absence",
+    "keyword_mapped_lt": "neautorizuotas nebuvimas"
+  },
+  {
+    "original_query": "skip work day",
+    "translated_query": "skip work day",
+    "keyword_mapped_en": "absence from work",
+    "keyword_mapped_lt": "darbo nebuvimas"
+  },
+  {
+    "original_query": "works for",
+    "translated_query": "works for",
+    "keyword_mapped_en": "employment period",
+    "keyword_mapped_lt": "darbo santosių trukmė"
+  },
+  {
+    "original_query": "vacation",
+    "translated_query": "vacation",
+    "keyword_mapped_en": "annual leave",
+    "keyword_mapped_lt": "metinis atostoginis"
+  },
+  {
+    "original_query": "employee",
+    "translated_query": "employee",
+    "keyword_mapped_en": "employee",
+    "keyword_mapped_lt": "darbdarvis"
+  },
+  {
+    "original_query": "in the office",
+    "translated_query": "in the office",
+    "keyword_mapped_en": "workplace",
+    "keyword_mapped_lt": "darbo vieta"
+  },
+  {
+    "original_query": "murdered",
+    "translated_query": "murdered",
+    "keyword_mapped_en": "homicide",
+    "keyword_mapped_lt": "žudymas"
+  },
+  {
     "original_query": "leidžiama darbe rūkyti",
     "translated_query": "allowed to smoke at work",
     "keyword_mapped_en": "smoking in the workplace",

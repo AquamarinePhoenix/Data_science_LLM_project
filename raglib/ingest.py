@@ -37,6 +37,10 @@ NOTE_STARTS = (
     "Priedo pakeitimai:",
     "TAR pastaba:",
     "TAR pastaba.",
+    "Amendments to the Article",
+    "Amendments to the paragraph",
+    "Amendments to the point",
+    "Amendments to the clause",
 )
 
 # A line inside an amendment block, for example "Nr. XIV-1189, 2022-06-28, paskelbta TAR ...".

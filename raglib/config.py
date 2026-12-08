@@ -60,7 +60,7 @@ TOP_K = bounded_int_env("RAG_TOP_K", 5, 1, 50)
 MAX_CHUNK_CHARS = bounded_int_env("RAG_CHUNK_CHARS", 1800, 200, 5000)
 RAG_MIN_VECTOR_SIMILARITY = bounded_float_env(
     "RAG_MIN_VECTOR_SIMILARITY",
-    0.60,
+    0.55,
     -1.0,
     1.0,
 )
