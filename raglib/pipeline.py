@@ -1,7 +1,7 @@
 """The recipe of the program. Every step runs here, in order, as a numbered logged stage.
 
 Build the index: 1. read law files -> 2. split into passages -> 3. embed -> 4. save index.
-Ask a question:  1. search -> 2. ask the answer model -> 3. check quotes -> 4. save record.
+Ask a question: 1. learn mappings -> 2. primary embedding score -> 3. rerank -> 4. answer -> 5. check quotes -> 6. save.
 Summary comparison: the English example questions, first without and then with the summary.
 """
 
@@ -32,11 +32,13 @@ from raglib.models import full_model_name
 from raglib.ollama_client import embed_texts, uses_instruction
 from raglib.quotes import check_quotes, cited_articles
 from raglib.search import (
+    primary_search,
     retrieval_is_low_confidence,
     search,
     search_settings,
     top_embedding_similarity,
 )
+from raglib.cross_encoder import rerank_results
 from raglib.summary import check_summary
 
 T = TypeVar("T")
@@ -243,6 +245,60 @@ def search_with_settings(
     )
 
 
+def primary_search_with_settings(
+    question: str,
+    run_settings: dict,
+    metadata: dict,
+    embeddings: np.ndarray,
+) -> tuple[dict, list[dict], list[str]]:
+    """Run embedding and keyword primary scoring before optional reranking."""
+    return primary_search(
+        question,
+        metadata,
+        embeddings,
+        run_settings["embedding_model"],
+        valid_from=run_settings["valid_from"],
+        use_word_list=run_settings["use_word_list"],
+        use_keyword_bonus=run_settings["use_keyword_bonus"],
+        use_cross_encoder=run_settings["use_cross_encoder"],
+    )
+
+
+def write_ranking_to_log(label: str, candidates: list[dict], run_id: str) -> None:
+    """Write the article and relevant scores for a retrieval stage."""
+    for item in candidates[: config.TOP_K]:
+        embedding_score = item.get("embedding_score")
+        score_text = ""
+        if embedding_score is not None:
+            score_text += f"embedding={float(embedding_score):.4f}"
+        keyword_score = item.get("keyword_score")
+        if keyword_score is not None:
+            score_text += f"{' ' if score_text else ''}keyword={float(keyword_score):.4f}"
+        cross_encoder_score = item.get("cross_encoder_score")
+        if cross_encoder_score is not None:
+            score_text += f"{' ' if score_text else ''}cross_encoder={float(cross_encoder_score):.4f}"
+        write_to_log(
+            f"{label}: article {item.get('article', '?')} | {score_text}",
+            run_id,
+        )
+
+
+def rerank_candidates_with_settings(
+    question: str,
+    candidates: list[dict],
+    run_settings: dict,
+    run_id: str,
+) -> list[dict]:
+    """Rerank primary candidates and keep the configured final top-k passages."""
+    if run_settings["use_cross_encoder"]:
+        reranked = rerank_results(question, candidates)
+        write_ranking_to_log("Cross-encoder reranked", reranked, run_id)
+        return reranked[: config.TOP_K]
+
+    write_to_log("Cross-encoder reranking skipped: disabled", run_id)
+    return candidates[: config.TOP_K]
+
+
 def mark_used_passages(retrieved: list[dict], used_passages: list[dict]) -> list[dict]:
     """Copies of the retrieved passages that say whether each one fitted into the prompt."""
     used_ids = set()
@@ -435,9 +491,29 @@ def ask_question(
             run_id,
         )
 
-    version, retrieved, retrieval_queries = run_stage(
-        "2. Search",
-        lambda: search_with_settings(search_query, run_settings, metadata, embeddings),
+    version, primary_candidates, retrieval_queries = run_stage(
+        "2. Primary embedding score",
+        lambda: primary_search_with_settings(
+            search_query,
+            run_settings,
+            metadata,
+            embeddings,
+        ),
+        run_id,
+    )
+    write_ranking_to_log(
+        "Primary ranking",
+        primary_candidates,
+        run_id,
+    )
+    retrieved = run_stage(
+        "3. Rerank with cross encoder",
+        lambda: rerank_candidates_with_settings(
+            search_query,
+            primary_candidates,
+            run_settings,
+            run_id,
+        ),
         run_id,
     )
     if retrieval_is_low_confidence(retrieved):
@@ -448,19 +524,19 @@ def ask_question(
             run_id,
         )
         answer_result = run_stage(
-            "3. Ask the answer model (skipped: low retrieval similarity)",
+            "4. Ask the answer model (skipped: low retrieval similarity)",
             lambda: make_no_relevant_answer_result(question),
             run_id,
         )
     else:
         answer_result = run_stage(
-            "3. Ask the answer model",
+            "4. Ask the answer model",
             lambda: ask_answer_model(question, retrieved, version, answer_model, use_summary),
             run_id,
         )
     write_answer_to_log("Generated answer", answer_result["answer"], run_id)
     checked_result = run_stage(
-        "4. Check quotes",
+        "5. Check quotes",
         lambda: check_quotes(question, answer_result, answer_model, use_summary),
         run_id,
     )
@@ -480,7 +556,7 @@ def ask_question(
         question_id,
         expected_articles,
     )
-    run_stage("5. Save record", lambda: append_record(record), run_id)
+    run_stage("6. Save record", lambda: append_record(record), run_id)
     return record
 
 

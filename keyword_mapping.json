@@ -1,5 +1,59 @@
 [
   {
+    "original_query": "žmogui, kuris dirba",
+    "translated_query": "for a person who works",
+    "keyword_mapped_en": "employee",
+    "keyword_mapped_lt": "darbo darbuotojas"
+  },
+  {
+    "original_query": "Kiek priklauso atostogų",
+    "translated_query": "How many holidays are entitled",
+    "keyword_mapped_en": "annual leave entitlement",
+    "keyword_mapped_lt": "metinių atostogų teisė"
+  },
+  {
+    "original_query": "prašymą pateikė",
+    "translated_query": "submitted a request",
+    "keyword_mapped_en": "leave request",
+    "keyword_mapped_lt": "atostogų prašymas"
+  },
+  {
+    "original_query": "įsidarbindamas",
+    "translated_query": "upon employment",
+    "keyword_mapped_en": "employment contract",
+    "keyword_mapped_lt": "darbo sutartis"
+  },
+  {
+    "original_query": "santuokai sudaryti",
+    "translated_query": "marriage",
+    "keyword_mapped_en": "marriage leave",
+    "keyword_mapped_lt": "santuokos atostogos"
+  },
+  {
+    "original_query": "nemokamų atostogų",
+    "translated_query": "unpaid leave",
+    "keyword_mapped_en": "unpaid leave",
+    "keyword_mapped_lt": "nemokamos atostogos"
+  },
+  {
+    "original_query": "per metus",
+    "translated_query": "per year",
+    "keyword_mapped_en": "annual entitlement",
+    "keyword_mapped_lt": "metinė teisė"
+  },
+  {
+    "original_query": "atostogų",
+    "translated_query": "vacation",
+    "keyword_mapped_en": "annual leave",
+    "keyword_mapped_lt": "metinė atostogos"
+  },
+  {
+    "original_query": "darbutojas",
+    "translated_query": "employee",
+    "keyword_mapped_en": "employee",
+    "keyword_mapped_lt": "darbuotojas"
+  },
+  {
     "original_query": "gerti alkoholį darbo metu",
     "translated_query": "drinking alcohol during work",
     "keyword_mapped_en": "alcohol consumption during work hours",
@@ -76,12 +130,6 @@
     "translated_query": "employees",
     "keyword_mapped_en": "employee",
     "keyword_mapped_lt": "darbuotojas"
-  },
-  {
-    "original_query": "per metus",
-    "translated_query": "per year",
-    "keyword_mapped_en": "annual limit",
-    "keyword_mapped_lt": "metinė riba"
   },
   {
     "original_query": "per savaitę",

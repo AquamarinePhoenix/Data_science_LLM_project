@@ -298,6 +298,23 @@ def ask_setup(monkeypatch):
         calls["search_kwargs"].append(kwargs)
         return VERSION, fake_retrieved(), ["query one"]
 
+    def fake_primary_search(question, settings, metadata, embeddings):
+        calls["search"].append(settings["embedding_model"])
+        calls["search_questions"].append(question)
+        calls["search_kwargs"].append({
+            "valid_from": settings["valid_from"],
+            "use_word_list": settings["use_word_list"],
+            "use_keyword_bonus": settings["use_keyword_bonus"],
+            "use_cross_encoder": settings["use_cross_encoder"],
+        })
+        return VERSION, fake_retrieved(), ["query one"]
+
+    def fake_rerank(question, candidates, settings, run_id):
+        return candidates
+
+    monkeypatch.setattr(pipeline, "primary_search_with_settings", fake_primary_search)
+    monkeypatch.setattr(pipeline, "rerank_candidates_with_settings", fake_rerank)
+
     def recording_answer(question, retrieved, version, answer_model, use_summary=True):
         calls["answer"].append(answer_model)
         calls["answer_summary"].append(use_summary)
@@ -334,9 +351,11 @@ def test_ask_question_passes_chosen_models_to_search_answer_and_quote_check(ask_
 def test_ask_question_logs_the_four_stages_in_order(ask_setup, quiet_logs):
     ask_question("How long?", make_run_settings(), METADATA, np.zeros((2, 2)))
     assert stage_names(quiet_logs) == [
-        "1. Learn query mappings", "2. Search", "3. Ask the answer model",
-        "4. Check quotes", "5. Save record",
+        "1. Learn query mappings", "2. Primary embedding score",
+        "3. Rerank with cross encoder", "4. Ask the answer model",
+        "5. Check quotes", "6. Save record",
     ]
+    assert sum(text.startswith("Completed stage") for text in quiet_logs) == 6
 
 
 def test_ask_question_logs_question_and_generated_answer(ask_setup, quiet_logs):
@@ -351,13 +370,13 @@ def test_ask_question_skips_answer_model_below_similarity_threshold(
 ):
     monkeypatch.setattr(config, "RAG_MIN_VECTOR_SIMILARITY", 0.65)
     ask_setup["answer"].clear()
-    def low_similarity_search(question, metadata, embeddings, embedding_model, **kwargs):
+    def low_similarity_primary(question, settings, metadata, embeddings):
         return (
             VERSION,
             [{"chunk_id": "36-0", "article": "36", "title": "Probation", "embedding_score": 0.64, "score": 0.64}],
             ["query"],
         )
-    monkeypatch.setattr(pipeline, "search", low_similarity_search)
+    monkeypatch.setattr(pipeline, "primary_search_with_settings", low_similarity_primary)
     monkeypatch.setattr(
         pipeline,
         "check_quotes",
