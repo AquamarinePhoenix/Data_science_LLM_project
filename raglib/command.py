@@ -224,13 +224,24 @@ def command_ask(args: argparse.Namespace) -> None:
     if not question:
         raise ValueError("Please provide a question.")
 
-    run_settings = make_settings_from_arguments(args, needs_answer_model=True)
+    run_settings = make_settings_from_arguments(
+        args,
+        needs_answer_model=not args.retrieve_only,
+    )
     metadata, embeddings = ensure_document_index(
         run_settings["embedding_model"],
         run_settings["document_language"],
     )
-    record = ask_question(question, run_settings, metadata, embeddings, mode="ask")
-    print_result(record)
+    record = ask_question(
+        question,
+        run_settings,
+        metadata,
+        embeddings,
+        mode="ask",
+        retrieve_only=args.retrieve_only,
+    )
+    if not args.retrieve_only:
+        print_result(record)
 
 
 def command_chat(args: argparse.Namespace) -> None:
@@ -446,6 +457,7 @@ def set_command_defaults(
         use_cross_encoder=None,
         document_language=None,
         use_summary=None,
+        retrieve_only=config.RETRIEVE_ONLY,
     )
 
 
@@ -459,6 +471,7 @@ def add_command(
     embedding_model: bool = True,
     question: bool = False,
     summary_flag: bool = False,
+    retrieve_only: bool = False,
 ) -> argparse.ArgumentParser:
     """Add one command with the arguments it needs."""
     parser = subparsers.add_parser(name, help=help_text)
@@ -472,6 +485,13 @@ def add_command(
         add_search_arguments(parser)
     if summary_flag:
         add_summary_argument(parser)
+    if retrieve_only:
+        parser.add_argument(
+            "--retrieve-only",
+            action="store_true",
+            default=config.RETRIEVE_ONLY,
+            help="retrieve and rerank passages without generating an answer",
+        )
     add_document_language_argument(parser)
     set_command_defaults(parser, function)
     return parser
@@ -497,7 +517,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     add_command(
         subparsers, "ask", "ask one question",
-        command_ask, answer_model=True, search_flags=True, question=True, summary_flag=True,
+        command_ask, answer_model=True, search_flags=True, question=True,
+        summary_flag=True, retrieve_only=True,
     )
     add_command(
         subparsers, "chat", "ask several questions in a row",

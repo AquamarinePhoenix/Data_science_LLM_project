@@ -68,6 +68,27 @@ def test_main_stops_when_a_required_model_is_missing(monkeypatch, capsys):
     assert "qwen3-embedding:0.6b" in capsys.readouterr().err
 
 
+def test_main_retrieve_only_does_not_require_an_answer_model(monkeypatch):
+    installed = [{"name": "qwen3-embedding:0.6b", "capabilities": ["embedding"]}]
+    monkeypatch.setattr(main_module, "list_installed_models", lambda: installed)
+    seen = []
+    monkeypatch.setattr(main_module, "run", lambda argv=None: seen.append(argv) or 0)
+
+    assert main_module.main(["ask", "--retrieve-only"]) == 0
+    assert seen == [["ask", "--retrieve-only"]]
+
+
+def test_main_configured_retrieve_only_does_not_require_an_answer_model(monkeypatch):
+    installed = [{"name": "qwen3-embedding:0.6b", "capabilities": ["embedding"]}]
+    monkeypatch.setattr(main_module.config, "RETRIEVE_ONLY", True)
+    monkeypatch.setattr(main_module, "list_installed_models", lambda: installed)
+    seen = []
+    monkeypatch.setattr(main_module, "run", lambda argv=None: seen.append(argv) or 0)
+
+    assert main_module.main(["ask", "question"]) == 0
+    assert seen == [["ask", "question"]]
+
+
 def test_main_stops_when_a_required_model_has_the_wrong_capability(monkeypatch, capsys):
     monkeypatch.setattr(
         main_module,

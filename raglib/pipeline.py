@@ -271,9 +271,13 @@ def write_ranking_to_log(label: str, candidates: list[dict], run_id: str) -> Non
         score_text = ""
         if embedding_score is not None:
             score_text += f"embedding={float(embedding_score):.4f}"
-        keyword_score = item.get("keyword_score")
-        if keyword_score is not None:
-            score_text += f"{' ' if score_text else ''}keyword={float(keyword_score):.4f}"
+        for score_name in ("lexical_score", "frequency_score", "distance_score"):
+            score = item.get(score_name)
+            if score is not None:
+                score_text += (
+                    f"{' ' if score_text else ''}"
+                    f"{score_name.removesuffix('_score')}={float(score):.4f}"
+                )
         cross_encoder_score = item.get("cross_encoder_score")
         if cross_encoder_score is not None:
             score_text += f"{' ' if score_text else ''}cross_encoder={float(cross_encoder_score):.4f}"
@@ -281,6 +285,30 @@ def write_ranking_to_log(label: str, candidates: list[dict], run_id: str) -> Non
             f"{label}: article {item.get('article', '?')} | {score_text}",
             run_id,
         )
+
+
+def write_top_passages_to_log(passages: list[dict], run_id: str) -> None:
+    """Write the final top-k passages and their sources after the answer run."""
+    write_to_log(
+        f"Top {config.TOP_K} passages considered "
+        f"({len(passages)} returned; best first):",
+        run_id,
+    )
+    if not passages:
+        write_to_log("No passages were retrieved.", run_id)
+        return
+
+    for rank, item in enumerate(passages, start=1):
+        candidate = " <- MOST PROBABLE ANSWER CANDIDATE" if rank == 1 else ""
+        write_to_log(
+            f"Passage {rank}{candidate} | article {item['article']} | "
+            f"{item['source_file']} | valid {item['valid_from']} to "
+            f"{item['valid_to'] or '?'} | score {item['score']:.4f} | "
+            f"chunk {item['chunk_id']}",
+            run_id,
+        )
+        for line in item["text"].splitlines():
+            write_to_log(f"  {line}", run_id)
 
 
 def rerank_candidates_with_settings(
@@ -368,6 +396,10 @@ def make_record(
     if uses_instruction(embedding_model):
         embedding_instruction = config.EMBEDDING_INSTRUCTION
 
+    recorded_passages = mark_used_passages(retrieved, checked_result["used_passages"])
+    for rank, item in enumerate(recorded_passages, start=1):
+        item["most_probable_answer_candidate"] = rank == 1
+
     return {
         "timestamp": timestamp_now(),
         "mode": mode,
@@ -383,7 +415,7 @@ def make_record(
             "valid_to": version["valid_to"],
             "source_file": version["name"],
         },
-        "retrieved": mark_used_passages(retrieved, checked_result["used_passages"]),
+        "retrieved": recorded_passages,
         "answer": checked_result["answer"],
         "quotes": checked_result["quotes"],
         "notice": checked_result["notice"],
@@ -430,8 +462,9 @@ def ask_question(
     mode: str = "ask",
     question_id: str | None = None,
     expected_articles: list[str] | None = None,
+    retrieve_only: bool = False,
 ) -> dict:
-    """Search, ask the answer model, check its quotes, then save the full record."""
+    """Retrieve passages and, unless requested otherwise, generate and check an answer."""
     run_id = create_run_id()
     write_to_log(f"Question: {question}", run_id)
     answer_model = run_settings["answer_model"]
@@ -442,6 +475,15 @@ def ask_question(
     if mode in {"ask", "chat"}:
         def learn_query_mappings() -> list[dict]:
             nonlocal search_query
+            if retrieve_only:
+                search_query, _ = adjust_query_for_legal_terms(question)
+                if search_query != question:
+                    write_to_log(
+                        f"Adjusted query to legal terms: {search_query}",
+                        run_id,
+                    )
+                return []
+
             print("Analyzing the query for keyword mappings...")
             mappings = extract_keyword_mappings(question, answer_model)
             if not mappings:
@@ -486,7 +528,7 @@ def ask_question(
             return added
 
         run_stage(
-            "1. Learn query mappings",
+            "1. Apply saved query mappings" if retrieve_only else "1. Learn query mappings",
             learn_query_mappings,
             run_id,
         )
@@ -516,6 +558,20 @@ def ask_question(
         ),
         run_id,
     )
+    if retrieve_only:
+        write_to_log(
+            "Retrieve-only mode: answer generation and quote checking skipped.",
+            run_id,
+        )
+        write_top_passages_to_log(retrieved, run_id)
+        return {
+            "retrieve_only": True,
+            "question": question,
+            "version": version,
+            "retrieval_queries": retrieval_queries,
+            "retrieved": retrieved,
+        }
+
     if retrieval_is_low_confidence(retrieved):
         write_to_log(
             "Retrieval similarity is below the threshold "
@@ -557,6 +613,7 @@ def ask_question(
         expected_articles,
     )
     run_stage("6. Save record", lambda: append_record(record), run_id)
+    write_top_passages_to_log(record["retrieved"], run_id)
     return record
 
 

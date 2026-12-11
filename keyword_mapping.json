@@ -1,5 +1,59 @@
 [
   {
+    "original_query": "atlyginimą gaunančiu darbuotoju",
+    "translated_query": "employee receiving a salary",
+    "keyword_mapped_en": "employee",
+    "keyword_mapped_lt": "darbuotojas"
+  },
+  {
+    "original_query": "imperatyvių taisyklių",
+    "translated_query": "imperative rules",
+    "keyword_mapped_en": "mandatory provisions",
+    "keyword_mapped_lt": "imperatyvios nuostatos"
+  },
+  {
+    "original_query": "imperatyvios nuostatos",
+    "translated_query": "imperative provisions",
+    "keyword_mapped_en": "mandatory provisions",
+    "keyword_mapped_lt": "imperatyvios nuostatos"
+  },
+  {
+    "original_query": "darbo sutartis",
+    "translated_query": "employment contract",
+    "keyword_mapped_en": "employment contract",
+    "keyword_mapped_lt": "darbo sutartis"
+  },
+  {
+    "original_query": "darbo užmokesnis",
+    "translated_query": "wage",
+    "keyword_mapped_en": "remuneration",
+    "keyword_mapped_lt": "darbo užmokesnis"
+  },
+  {
+    "original_query": "Darbo kodekso",
+    "translated_query": "Labour Code",
+    "keyword_mapped_en": "Labour Code",
+    "keyword_mapped_lt": "Darbo kodeksas"
+  },
+  {
+    "original_query": "nukrypti nuo imperatyvių Darbo kodekso taisyklių",
+    "translated_query": "deviate from mandatory Labour Code rules",
+    "keyword_mapped_en": "mandatory provisions",
+    "keyword_mapped_lt": "imperatyvios nuostatos"
+  },
+  {
+    "original_query": "darbo sutartyje",
+    "translated_query": "in the employment contract",
+    "keyword_mapped_en": "employment contract",
+    "keyword_mapped_lt": "darbo sutartis"
+  },
+  {
+    "original_query": "darbo užmokesčio",
+    "translated_query": "salary / remuneration",
+    "keyword_mapped_en": "remuneration",
+    "keyword_mapped_lt": "darbo užmokesnis"
+  },
+  {
     "original_query": "praleisti dienų",
     "translated_query": "miss days",
     "keyword_mapped_en": "absence from work",
