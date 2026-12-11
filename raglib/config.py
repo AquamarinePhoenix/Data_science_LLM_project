@@ -56,7 +56,7 @@ INSTRUCTION_MODELS = ("qwen3-embedding",)
 LAW_VALID_FROM = os.getenv("RAG_LAW_VALID_FROM") or None
 
 # search
-TOP_K = bounded_int_env("RAG_TOP_K", 5, 1, 50)
+TOP_K = bounded_int_env("RAG_TOP_K", 20, 1, 50)
 MAX_CHUNK_CHARS = bounded_int_env("RAG_CHUNK_CHARS", 1800, 200, 5000)
 RAG_MIN_VECTOR_SIMILARITY = bounded_float_env(
     "RAG_MIN_VECTOR_SIMILARITY",
@@ -80,6 +80,8 @@ CROSS_ENCODER_CANDIDATES = bounded_int_env(
 USE_WORD_LIST = os.getenv("RAG_USE_WORD_LIST", "false").lower() == "true"
 USE_KEYWORD_BONUS = os.getenv("RAG_USE_KEYWORD_BONUS", "true").lower() == "true"
 KEYWORD_WEIGHT = float(os.getenv("RAG_KEYWORD_WEIGHT", "0.25"))
+LEXICAL_GAMMA = bounded_float_env("RAG_LEXICAL_GAMMA", 0.5, 0.0, 1.0)
+RETRIEVE_ONLY = os.getenv("RAG_RETRIEVE_ONLY", "false").lower() == "true"
 
 # Used only when USE_WORD_LIST is on. The list is deliberately general.
 ENGLISH_TO_LITHUANIAN_TERMS = {

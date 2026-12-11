@@ -38,10 +38,11 @@ RECORD = {
 
 @pytest.fixture
 def calls(monkeypatch):
-    seen = {"ask": [], "build": []}
+    seen = {"ask": [], "ask_kwargs": [], "build": []}
 
     def fake_ask(question, run_settings, metadata, embeddings, **kwargs):
         seen["ask"].append((question, run_settings))
+        seen["ask_kwargs"].append(kwargs)
         return RECORD
 
     monkeypatch.setattr(command, "list_installed_models", lambda: INSTALLED)
@@ -64,6 +65,18 @@ def test_ask_passes_chosen_models_on(calls):
     assert calls["ask"][0][0] == "question"
     assert settings["answer_model"] == "llama3:8b"
     assert settings["embedding_model"] == "bge-m3:latest"
+
+
+def test_ask_retrieve_only_does_not_require_or_generate_an_answer_model(
+    calls, monkeypatch, capsys
+):
+    only_embedding = [{"name": "qwen3-embedding:0.6b", "capabilities": ["embedding"]}]
+    monkeypatch.setattr(command, "list_installed_models", lambda: only_embedding)
+
+    assert run(["ask", "question", "--retrieve-only"]) == 0
+
+    assert calls["ask_kwargs"] == [{"mode": "ask", "retrieve_only": True}]
+    assert "Answer:" not in capsys.readouterr().out
 
 
 def test_uninstalled_answer_model_is_refused_with_its_name(calls, capsys):
@@ -118,7 +131,7 @@ def test_every_command_has_the_flags_the_settings_need():
         args = parser.parse_args(argv)
         for name in (
             "answer_model", "embedding_model", "valid_from", "word_list",
-            "keyword_bonus", "use_cross_encoder", "use_summary",
+            "keyword_bonus", "use_cross_encoder", "use_summary", "retrieve_only",
         ):
             assert hasattr(args, name), f"{argv[0]} has no {name}"
 
@@ -129,6 +142,19 @@ def test_cross_encoder_flag_defaults_none_and_can_be_disabled():
     disabled_args = parser.parse_args(["ask", "question", "--no-cross-encoder"])
     assert default_args.use_cross_encoder is None
     assert disabled_args.use_cross_encoder is False
+
+
+def test_retrieve_only_defaults_off_and_is_available_for_ask_only():
+    parser = command.build_parser()
+    assert parser.parse_args(["ask", "question"]).retrieve_only is False
+    assert parser.parse_args(["ask", "question", "--retrieve-only"]).retrieve_only is True
+    assert parser.parse_args(["chat"]).retrieve_only is False
+
+
+def test_retrieve_only_can_be_enabled_by_config(monkeypatch):
+    monkeypatch.setattr(config, "RETRIEVE_ONLY", True)
+    args = command.build_parser().parse_args(["ask", "question"])
+    assert args.retrieve_only is True
 
 
 def test_expected_errors_are_defined_once_in_command():

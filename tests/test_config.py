@@ -14,6 +14,8 @@ ENV_NAMES = [
     "RAG_MAX_CONTEXT_CHARS", "RAG_CHUNK_CHARS", "RAG_MIN_VECTOR_SIMILARITY",
     "RAG_USE_CROSS_ENCODER", "RAG_CROSS_ENCODER_MODEL",
     "RAG_CROSS_ENCODER_CANDIDATES", "RAG_USE_SUMMARY", "RAG_USE_KEYWORD_BONUS",
+    "RAG_LEXICAL_GAMMA",
+    "RAG_RETRIEVE_ONLY",
     "RAG_SUMMARY_MIN_WORDS",
     "RAG_SUMMARY_MAX_WORDS",
 ]
@@ -71,6 +73,10 @@ def test_numeric_hyperparameters_are_clamped_to_upper_limits(reload_config, monk
     assert settings.MAX_CONTEXT_CHARS == 40000
 
 
+def test_top_k_defaults_to_twenty(reload_config):
+    assert reload_config().TOP_K == 20
+
+
 def test_vector_similarity_threshold_defaults_and_env_override(reload_config, monkeypatch):
     assert reload_config().RAG_MIN_VECTOR_SIMILARITY == 0.55
     monkeypatch.setenv("RAG_MIN_VECTOR_SIMILARITY", "0.72")
@@ -87,6 +93,20 @@ def test_keyword_bonus_defaults_on_and_can_be_disabled(reload_config, monkeypatc
     assert reload_config().USE_KEYWORD_BONUS is True
     monkeypatch.setenv("RAG_USE_KEYWORD_BONUS", "false")
     assert reload_config().USE_KEYWORD_BONUS is False
+
+
+def test_lexical_gamma_defaults_to_half_and_is_bounded(reload_config, monkeypatch):
+    assert reload_config().LEXICAL_GAMMA == 0.5
+    monkeypatch.setenv("RAG_LEXICAL_GAMMA", "0.7")
+    assert reload_config().LEXICAL_GAMMA == 0.7
+    monkeypatch.setenv("RAG_LEXICAL_GAMMA", "2")
+    assert reload_config().LEXICAL_GAMMA == 1.0
+
+
+def test_retrieve_only_defaults_off_and_reads_environment(reload_config, monkeypatch):
+    assert reload_config().RETRIEVE_ONLY is False
+    monkeypatch.setenv("RAG_RETRIEVE_ONLY", "true")
+    assert reload_config().RETRIEVE_ONLY is True
 
 
 def test_menu_waiting_time_defaults_to_60_and_env_overrides(reload_config, monkeypatch):

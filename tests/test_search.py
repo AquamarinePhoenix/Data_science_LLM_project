@@ -4,7 +4,7 @@ import pytest
 from raglib import config, search as search_module
 from raglib.search import (
     choose_version,
-    keyword_overlap,
+    lexical_components,
     query_variants,
     retrieval_is_low_confidence,
     search,
@@ -12,9 +12,9 @@ from raglib.search import (
 )
 
 RESULT_KEYS = {
-    "rank", "score", "embedding_score", "keyword_score", "chunk_id", "article",
-    "cross_encoder_score", "title", "chunk_index", "chunk_count", "source_file", "valid_from",
-    "valid_to", "text",
+    "rank", "score", "embedding_score", "lexical_score", "frequency_score",
+    "distance_score", "chunk_id", "article", "cross_encoder_score", "title",
+    "chunk_index", "chunk_count", "source_file", "valid_from", "valid_to", "text",
 }
 
 
@@ -67,17 +67,20 @@ def fake_embed(monkeypatch):
         return state["vector"]
 
     monkeypatch.setattr(search_module, "embed_question", embed_question)
+    monkeypatch.setattr(search_module, "mapped_terms_for_query", lambda question: [])
     monkeypatch.setattr(search_module, "rerank_results", lambda question, candidates: candidates)
     return calls, state
 
 
-def test_baseline_uses_one_query_and_zero_keyword_scores(index, fake_embed):
+def test_baseline_uses_one_query_and_zero_lexical_scores(index, fake_embed):
     metadata, embeddings = index
     calls, _ = fake_embed
     _, results, queries = search("What is annual leave?", metadata, embeddings, "m")
     assert queries == ["What is annual leave?"]
     assert len(calls) == 1
-    assert all(r["keyword_score"] == 0 for r in results)
+    assert all(r["lexical_score"] == 0 for r in results)
+    assert all(r["frequency_score"] == 0 for r in results)
+    assert all(r["distance_score"] == 0 for r in results)
 
 
 def test_only_passages_of_the_chosen_version_are_returned(index, fake_embed):
@@ -155,11 +158,12 @@ def test_word_list_adds_a_lithuanian_query_for_annual_leave(index, fake_embed):
     assert len(calls) == 2
 
 
-def test_query_variants_is_single_query_when_word_list_is_off():
+def test_query_variants_is_single_query_when_word_list_is_off(monkeypatch):
+    monkeypatch.setattr(search_module, "mapped_terms_for_query", lambda question: [])
     assert query_variants("annual leave", use_word_list=False) == ["annual leave"]
 
 
-def test_keyword_bonus_raises_score_of_passage_sharing_words(index, fake_embed):
+def test_lexical_bonus_raises_score_of_passage_sharing_words(index, fake_embed):
     metadata, embeddings = index
     _, state = fake_embed
     state["vector"] = np.array([0.0, 1.0, 0.0])
@@ -168,14 +172,45 @@ def test_keyword_bonus_raises_score_of_passage_sharing_words(index, fake_embed):
     _, bonus, _ = search(question, metadata, embeddings, "m", top_k=3, use_keyword_bonus=True)
     plain_score = next(r for r in plain if r["chunk_id"] == "new-1")["score"]
     bonus_row = next(r for r in bonus if r["chunk_id"] == "new-1")
-    assert bonus_row["keyword_score"] > 0
+    assert bonus_row["lexical_score"] > 0
     assert bonus_row["score"] > plain_score
+    assert bonus_row["score"] == pytest.approx(
+        bonus_row["embedding_score"] + config.KEYWORD_WEIGHT * bonus_row["lexical_score"]
+    )
 
 
-def test_remote_work_question_overlaps_matching_passage():
-    question = "Ar darbuotojas gali dirbti nuotoliniu būdu, jei augina vaiką iki aštuonerių metų?"
-    text = "Darbuotojas gali prašyti dirbti nuotoliniu būdu, jeigu augina vaiką iki aštuonerių metų."
-    assert keyword_overlap(question, text) >= 0.5
+def test_lexical_frequency_and_nearest_keyword_distance():
+    frequency, distance = lexical_components(
+        "alpha beta",
+        "alpha the beta beta alpha",
+    )
+    expected_frequency = (
+        np.log1p(2) / np.log1p(4) + np.log1p(2) / np.log1p(4)
+    ) / 2
+    assert frequency == pytest.approx(expected_frequency)
+    assert distance == pytest.approx(0.5)
+
+
+def test_lexical_distance_is_zero_without_a_keyword_pair():
+    frequency, distance = lexical_components("alpha", "alpha alpha")
+    assert frequency == pytest.approx(1.0)
+    assert distance == 0.0
+
+
+def test_lexical_scores_are_zero_when_no_query_keyword_occurs():
+    assert lexical_components("alpha beta", "nothing relevant") == (0.0, 0.0)
+
+
+def test_lexical_gamma_blends_frequency_and_distance(index, monkeypatch):
+    monkeypatch.setattr(config, "LEXICAL_GAMMA", 0.25)
+    metadata, _ = index
+    metadata["chunks"][0]["text"] = "alpha alpha beta"
+    lexical, frequency, distance = search_module.lexical_scores_for(
+        ["alpha beta"], metadata, [0], use_keyword_bonus=True
+    )
+    assert lexical[0] == pytest.approx(
+        frequency[0] * 0.25 + distance[0] * 0.75
+    )
 
 
 def test_baseline_is_true_only_when_both_options_are_off():

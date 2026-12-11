@@ -130,14 +130,15 @@ log.
    appended to `keyword_mapping.json`, duplicate original queries are removed,
    and any existing matching mappings are applied to the retrieval query.
    The original wording remains the question given to the answer model and
-   saved in the record. Other workflows, such as examples and retrieval
-   evaluation, do not run this mapping-extraction step.
+   saved in the record. `ask --retrieve-only` skips model-based mapping
+   extraction and only applies saved mappings. Other workflows, such as
+   examples and retrieval evaluation, also skip this mapping-extraction step.
 2. **Select the law version and search.** `raglib.search` selects the version
    requested with `--valid-from`, or the newest indexed version by default.
    It embeds the query (and any configured variants), scores only passages
    from that version by cosine similarity, and returns the top passages.
    Optional settings expand English terms into Lithuanian keywords and add a
-   word-overlap bonus. Cross-encoder reranking is enabled by default and can
+   lexical-score bonus. Cross-encoder reranking is enabled by default and can
    be disabled per command or through configuration.
 3. **Handle low-confidence retrieval.** If the best embedding similarity is
    below `RAG_MIN_VECTOR_SIMILARITY`, the pipeline skips answer generation and
@@ -268,11 +269,12 @@ python main.py versions           # law versions found (newest is marked)
 python main.py models             # installed Ollama models
 
 python main.py ask "How long is paternity leave for a father?"
+python main.py ask --retrieve-only "How long is paternity leave for a father?"
 python main.py ask "Koks yra maksimalus išbandymo terminas?"
 python main.py chat               # several questions in a row
 python main.py examples           # run examples/questions.json, save results
 python main.py compare-summary    # the same 15 English questions, without then with the summary
-python main.py retrieve           # search only, no answer model, hit@5 per language
+python main.py retrieve           # search only, no answer model, hit@20 per language
 python main.py keyword-mappings "I was fired" "I quit" "no longer available" --count 3 --answer-model gemma4:12b
 
 python main.py ask --valid-from 2026-06-07 "How long is paternity leave?"
@@ -280,6 +282,10 @@ python main.py ask --no-summary "How long is paternity leave for a father?"
 python main.py retrieve --word-list --keyword-bonus
 python -m pytest -q               # tests, no Ollama needed
 ```
+
+Set `RAG_RETRIEVE_ONLY=true` in the environment or `.env` to make `ask`
+retrieve and rerank without generating an answer by default. It is false by
+default; `--retrieve-only` enables the behavior for an individual command.
 
 `python main.py` without a command opens a menu. Option 1 chooses the models.
 
@@ -355,7 +361,7 @@ All settings are in `raglib/config.py`. Each one can be set with an environment 
 | Ollama connection timeout (seconds) | `OLLAMA_CONNECT_TIMEOUT` | 10 |
 | Ollama response/read timeout (seconds) | `OLLAMA_READ_TIMEOUT` | 600 |
 | Interactive menu inactivity timeout (seconds) | `RAG_WAITING_TIME` | 60 |
-| Passages returned | `RAG_TOP_K` | 5 |
+| Passages returned | `RAG_TOP_K` | 20 |
 | Minimum top cosine similarity for relevant retrieval | `RAG_MIN_VECTOR_SIMILARITY` | 0.55 |
 | Cross-encoder reranking | `RAG_USE_CROSS_ENCODER` | true |
 | Cross-encoder model | `RAG_CROSS_ENCODER_MODEL` | `cross-encoder/ms-marco-MiniLM-L-6-v2` |
@@ -371,8 +377,10 @@ All settings are in `raglib/config.py`. Each one can be set with an environment 
 | Embedding batch size | `RAG_EMBED_BATCH_SIZE` | 16 |
 | Law version (empty = newest) | `RAG_LAW_VALID_FROM` | none |
 | Word list | `RAG_USE_WORD_LIST` | false |
-| Word-overlap bonus | `RAG_USE_KEYWORD_BONUS` | false |
+| Lexical-score bonus | `RAG_USE_KEYWORD_BONUS` | true |
 | Bonus weight | `RAG_KEYWORD_WEIGHT` | 0.25 |
+| Frequency/distance balance | `RAG_LEXICAL_GAMMA` | 0.5 |
+| Retrieve-only `ask` mode | `RAG_RETRIEVE_ONLY` | false |
 | Plain-English summary for English answers | `RAG_USE_SUMMARY` | true |
 | Summary length limits (words) | `RAG_SUMMARY_MIN_WORDS`, `RAG_SUMMARY_MAX_WORDS` | 15, 60 |
 
@@ -386,9 +394,17 @@ The baseline is plain embedding search. We can switch on two changes separately,
 | Change | Flag | What it does |
 |---|---|---|
 | Word list | `--word-list` | adds Lithuanian keywords for English legal terms and searches with both queries |
-| Word-overlap bonus | `--keyword-bonus` | adds `0.25 * word_overlap` to the cosine score |
+| Lexical-score bonus | `--keyword-bonus` | adds `RAG_KEYWORD_WEIGHT * (gamma * frequency + (1 - gamma) * distance)` to the cosine score |
 
-Both are off by default. Each record stores the settings and the real search queries.
+Frequency averages `log(1 + term_count) / log(1 + total_query_term_count)` over
+the unique query content-word stems; missing terms count as zero. Distance is
+the inverse of one plus the average nearest token-position distance for keyword
+pairs present in the passage. `RAG_LEXICAL_GAMMA` (from 0 to 1) controls the
+balance: 1 uses frequency only, while 0 uses distance only.
+
+The word list is off by default. The lexical-score bonus is on by default and can
+be disabled with `RAG_USE_KEYWORD_BONUS=false`. Each record stores the settings
+and the real search queries.
 
 ## Data
 

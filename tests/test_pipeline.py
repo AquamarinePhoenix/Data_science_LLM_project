@@ -32,8 +32,16 @@ METADATA = {"created_at": "2026-11-02T10:00:00"}
 
 def fake_retrieved():
     return [
-        {"chunk_id": "36-0", "article": "36", "title": "Probation", "score": 0.9},
-        {"chunk_id": "37-0", "article": "37", "title": "Other", "score": 0.5},
+        {
+            "chunk_id": "36-0", "article": "36", "title": "Probation", "score": 0.9,
+            "source_file": "code.docx", "valid_from": "2026-11-01", "valid_to": None,
+            "text": "Probation passage.",
+        },
+        {
+            "chunk_id": "37-0", "article": "37", "title": "Other", "score": 0.5,
+            "source_file": "code.docx", "valid_from": "2026-11-01", "valid_to": None,
+            "text": "Other passage.",
+        },
     ]
 
 
@@ -78,6 +86,24 @@ def test_run_stage_logs_failure_and_reraises(quiet_logs):
         run_stage("Load", broken, "run")
     assert "FAILED" in quiet_logs[1]
     assert "bad thing" in quiet_logs[1]
+
+
+def test_ranking_log_shows_lexical_score_components(quiet_logs):
+    pipeline.write_ranking_to_log(
+        "Primary ranking",
+        [{
+            "article": "140",
+            "embedding_score": 0.7,
+            "lexical_score": 0.8,
+            "frequency_score": 0.9,
+            "distance_score": 0.7,
+        }],
+        "run",
+    )
+    assert quiet_logs == [
+        "Primary ranking: article 140 | embedding=0.7000 lexical=0.8000 "
+        "frequency=0.9000 distance=0.7000"
+    ]
 
 
 # make_run_settings
@@ -348,6 +374,38 @@ def test_ask_question_passes_chosen_models_to_search_answer_and_quote_check(ask_
     assert ask_setup["checked"] == ["a:1"]
 
 
+def test_ask_question_retrieve_only_skips_answer_check_and_qa_record(
+    ask_setup, quiet_logs, monkeypatch
+):
+    monkeypatch.setattr(
+        pipeline,
+        "extract_keyword_mappings",
+        lambda *args: pytest.fail("retrieve-only must not call a generation model"),
+    )
+    monkeypatch.setattr(
+        pipeline,
+        "adjust_query_for_legal_terms",
+        lambda question: ("adjusted question", []),
+    )
+
+    result = ask_question(
+        "How long?",
+        make_run_settings(),
+        METADATA,
+        np.zeros((2, 2)),
+        retrieve_only=True,
+    )
+
+    assert result["retrieve_only"] is True
+    assert result["retrieval_queries"] == ["query one"]
+    assert len(result["retrieved"]) == 2
+    assert ask_setup["answer"] == []
+    assert ask_setup["checked"] == []
+    assert ask_setup["appended"] == []
+    assert "Retrieve-only mode: answer generation and quote checking skipped." in quiet_logs
+    assert quiet_logs[-1].startswith("  Other passage.")
+
+
 def test_ask_question_logs_the_four_stages_in_order(ask_setup, quiet_logs):
     ask_question("How long?", make_run_settings(), METADATA, np.zeros((2, 2)))
     assert stage_names(quiet_logs) == [
@@ -365,6 +423,55 @@ def test_ask_question_logs_question_and_generated_answer(ask_setup, quiet_logs):
     assert "Final answer: Three months [36]" in quiet_logs
 
 
+def test_ask_question_logs_final_top_passages_and_marks_the_best_candidate(
+    ask_setup, quiet_logs, monkeypatch
+):
+    passages = [
+        {
+            "chunk_id": "36-0",
+            "article": "36",
+            "score": 0.9,
+            "source_file": "code.docx",
+            "valid_from": "2026-11-01",
+            "valid_to": None,
+            "text": "The first passage.",
+        },
+        {
+            "chunk_id": "37-0",
+            "article": "37",
+            "score": 0.5,
+            "source_file": "code.docx",
+            "valid_from": "2026-11-01",
+            "valid_to": None,
+            "text": "The second passage.",
+        },
+    ]
+    monkeypatch.setattr(
+        pipeline,
+        "primary_search_with_settings",
+        lambda *args: (VERSION, passages, ["query one"]),
+    )
+
+    record = ask_question("How long?", make_run_settings(), METADATA, np.zeros((2, 2)))
+
+    top_section = next(
+        index for index, message in enumerate(quiet_logs)
+        if message.startswith("Top ") and "passages considered" in message
+    )
+    assert top_section > max(
+        index for index, message in enumerate(quiet_logs)
+        if message.startswith("Completed stage: 6. Save record")
+    )
+    assert "Passage 1 <- MOST PROBABLE ANSWER CANDIDATE" in quiet_logs[top_section + 1]
+    assert "code.docx" in quiet_logs[top_section + 1]
+    assert "The first passage." in quiet_logs[top_section + 2]
+    assert "Passage 2" in quiet_logs[top_section + 3]
+    assert "The second passage." in quiet_logs[top_section + 4]
+    assert [
+        item["most_probable_answer_candidate"] for item in record["retrieved"]
+    ] == [True, False]
+
+
 def test_ask_question_skips_answer_model_below_similarity_threshold(
     ask_setup, quiet_logs, monkeypatch
 ):
@@ -373,7 +480,17 @@ def test_ask_question_skips_answer_model_below_similarity_threshold(
     def low_similarity_primary(question, settings, metadata, embeddings):
         return (
             VERSION,
-            [{"chunk_id": "36-0", "article": "36", "title": "Probation", "embedding_score": 0.59, "score": 0.59}],
+            [{
+                "chunk_id": "36-0",
+                "article": "36",
+                "title": "Probation",
+                "embedding_score": 0.59,
+                "score": 0.59,
+                "source_file": "code.docx",
+                "valid_from": "2026-11-01",
+                "valid_to": None,
+                "text": "Probation passage.",
+            }],
             ["query"],
         )
     monkeypatch.setattr(pipeline, "primary_search_with_settings", low_similarity_primary)

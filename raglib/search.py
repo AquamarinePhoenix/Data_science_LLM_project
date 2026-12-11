@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from itertools import combinations
+from math import log1p
 
 import numpy as np
 
@@ -58,28 +60,71 @@ def query_variants(question: str, use_word_list: bool = False) -> list[str]:
 
 def keyword_stems(text: str) -> set[str]:
     """Rough word stems, so "nuotoliniu" and "nuotolinis" both become "nuoto"."""
-    # Removing accents makes "vaiką" and "vaikas" start the same way.
+    return set(_keyword_positions(text))
+
+
+def _normalized_words(text: str) -> list[str]:
+    """Lowercase words with accents removed, preserving their token order."""
     decomposed = unicodedata.normalize("NFKD", text.lower())
-    without_accents = ""
-    for character in decomposed:
-        if not unicodedata.combining(character):
-            without_accents += character
-
-    stems = set()
-    for word in re.findall(r"[a-z]+", without_accents):
-        if len(word) >= MIN_STEM_WORD_LENGTH and word not in STOPWORDS:
-            stems.add(word[:STEM_LENGTH])
-    return stems
+    without_accents = "".join(
+        character
+        for character in decomposed
+        if not unicodedata.combining(character)
+    )
+    return re.findall(r"[a-z]+", without_accents)
 
 
-def keyword_overlap(question: str, text: str) -> float:
-    """Share of the question's content words that also occur in the text."""
+def _keyword_positions(text: str) -> dict[str, list[int]]:
+    """Positions of eligible, five-character word stems in the original token stream."""
+    positions: dict[str, list[int]] = {}
+    for token_index, word in enumerate(_normalized_words(text)):
+        if len(word) < MIN_STEM_WORD_LENGTH or word in STOPWORDS:
+            continue
+        stem = word[:STEM_LENGTH]
+        positions.setdefault(stem, []).append(token_index)
+    return positions
+
+
+def lexical_components(question: str, text: str) -> tuple[float, float]:
+    """Return log-normalized frequency and inverse average keyword distance."""
     question_stems = keyword_stems(question)
     if not question_stems:
-        return 0.0
+        return 0.0, 0.0
 
-    text_stems = keyword_stems(text)
-    return len(question_stems & text_stems) / len(question_stems)
+    positions = _keyword_positions(text)
+    frequencies = {
+        stem: len(positions.get(stem, []))
+        for stem in question_stems
+    }
+    all_frequency = sum(frequencies.values())
+    if all_frequency == 0:
+        return 0.0, 0.0
+
+    frequency_score = sum(
+        log1p(frequency) / log1p(all_frequency)
+        for frequency in frequencies.values()
+    ) / len(question_stems)
+
+    pair_distances = []
+    for first, second in combinations(sorted(question_stems), 2):
+        first_positions = positions.get(first, [])
+        second_positions = positions.get(second, [])
+        if not first_positions or not second_positions:
+            continue
+        pair_distances.append(
+            min(
+                abs(first_position - second_position)
+                for first_position in first_positions
+                for second_position in second_positions
+            )
+        )
+
+    if not pair_distances:
+        return frequency_score, 0.0
+
+    average_distance = sum(pair_distances) / len(pair_distances)
+    distance_score = 1.0 / (1.0 + average_distance)
+    return frequency_score, distance_score
 
 
 def search_settings(
@@ -95,6 +140,7 @@ def search_settings(
         "word_list": use_word_list,
         "keyword_bonus": use_keyword_bonus,
         "keyword_weight": config.KEYWORD_WEIGHT if use_keyword_bonus else 0.0,
+        "lexical_gamma": config.LEXICAL_GAMMA,
         "top_k": config.TOP_K,
         "min_vector_similarity": config.RAG_MIN_VECTOR_SIMILARITY,
         "cross_encoder": use_cross_encoder,
@@ -157,34 +203,53 @@ def embedding_scores_for(
     return best_scores
 
 
-def keyword_scores_for(
+def lexical_scores_for(
     queries: list[str], metadata: dict, rows: list[int], use_keyword_bonus: bool
-) -> np.ndarray:
-    """Keyword overlap per passage, or all zeros when the bonus is off."""
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Combined lexical, frequency, and distance scores for each passage."""
     if not use_keyword_bonus:
-        return np.zeros(len(rows))
+        zeros = np.zeros(len(rows))
+        return zeros, zeros.copy(), zeros.copy()
 
-    scores = []
+    lexical_scores = []
+    frequency_scores = []
+    distance_scores = []
     for row in rows:
         text = metadata["chunks"][row]["text"]
-        best_overlap = 0.0
+        best_score = -1.0
+        best_frequency = 0.0
+        best_distance = 0.0
         for query in queries:
-            overlap = keyword_overlap(query, text)
-            if overlap > best_overlap:
-                best_overlap = overlap
-        scores.append(best_overlap)
-    return np.array(scores)
+            frequency, distance = lexical_components(query, text)
+            score = (
+                frequency * config.LEXICAL_GAMMA
+                + distance * (1.0 - config.LEXICAL_GAMMA)
+            )
+            if score > best_score:
+                best_score = score
+                best_frequency = frequency
+                best_distance = distance
+        lexical_scores.append(best_score)
+        frequency_scores.append(best_frequency)
+        distance_scores.append(best_distance)
+    return (
+        np.array(lexical_scores),
+        np.array(frequency_scores),
+        np.array(distance_scores),
+    )
 
 
 def best_results(
     metadata: dict,
     rows: list[int],
     embedding_scores: np.ndarray,
-    keyword_scores: np.ndarray,
+    lexical_scores: np.ndarray,
+    frequency_scores: np.ndarray,
+    distance_scores: np.ndarray,
     top_k: int,
 ) -> list[dict]:
     """The top_k passages, best first."""
-    final_scores = embedding_scores + config.KEYWORD_WEIGHT * keyword_scores
+    final_scores = embedding_scores + config.KEYWORD_WEIGHT * lexical_scores
     positions_best_last = np.argsort(final_scores)
     positions_best_first = positions_best_last[::-1]
     best_positions = positions_best_first[:top_k]
@@ -197,7 +262,9 @@ def best_results(
                 "rank": rank,
                 "score": float(final_scores[position]),
                 "embedding_score": float(embedding_scores[position]),
-                "keyword_score": float(keyword_scores[position]),
+                "lexical_score": float(lexical_scores[position]),
+                "frequency_score": float(frequency_scores[position]),
+                "distance_score": float(distance_scores[position]),
                 "cross_encoder_score": None,
                 "chunk_id": chunk["chunk_id"],
                 "article": chunk["article_number"],
@@ -256,7 +323,7 @@ def primary_search(
     use_keyword_bonus: bool = False,
     use_cross_encoder: bool | None = None,
 ) -> tuple[dict, list[dict], list[str]]:
-    """Score passages by embeddings and optional keyword overlap before reranking."""
+    """Score passages by embeddings and optional lexical relevance before reranking."""
     top_k = top_k or config.TOP_K
     if use_cross_encoder is None:
         use_cross_encoder = config.USE_CROSS_ENCODER
@@ -266,7 +333,9 @@ def primary_search(
     queries = query_variants(question, use_word_list)
 
     embedding_scores = embedding_scores_for(queries, embeddings, rows, embedding_model)
-    keyword_scores = keyword_scores_for(queries, metadata, rows, use_keyword_bonus)
+    lexical_scores, frequency_scores, distance_scores = lexical_scores_for(
+        queries, metadata, rows, use_keyword_bonus
+    )
     candidate_count = (
         config.CROSS_ENCODER_CANDIDATES
         if use_cross_encoder
@@ -277,7 +346,9 @@ def primary_search(
         metadata,
         rows,
         embedding_scores,
-        keyword_scores,
+        lexical_scores,
+        frequency_scores,
+        distance_scores,
         candidate_count,
     )
     return version, candidates, queries

@@ -18,7 +18,7 @@ from raglib.ollama_client import list_installed_models
 from raglib.pipeline import ensure_document_index
 
 
-def check_required_models() -> None:
+def check_required_models(needs_answer_model: bool = True) -> None:
     """Verify that Ollama is reachable and the configured models are usable."""
     installed = list_installed_models()
     check_model_is_installed(
@@ -26,11 +26,12 @@ def check_required_models() -> None:
         embedding_model_names(installed),
         "embedding",
     )
-    check_model_is_installed(
-        config.ANSWER_MODEL,
-        answer_model_names(installed),
-        "answer",
-    )
+    if needs_answer_model:
+        check_model_is_installed(
+            config.ANSWER_MODEL,
+            answer_model_names(installed),
+            "answer",
+        )
 
 
 def install_requirements() -> None:
@@ -198,8 +199,15 @@ def main_process() -> None:
 def main(argv: list[str] | None = None) -> int:
     if argv is None:
         argv = sys.argv[1:]
+    if argv:
+        retrieve_only = (
+            argv[0] == "ask"
+            and (config.RETRIEVE_ONLY or "--retrieve-only" in argv)
+        )
+    else:
+        retrieve_only = config.RETRIEVE_ONLY
     try:
-        check_required_models()
+        check_required_models(needs_answer_model=not retrieve_only)
     except EXPECTED_ERRORS as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1
