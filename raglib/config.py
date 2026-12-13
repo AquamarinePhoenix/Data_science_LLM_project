@@ -135,6 +135,9 @@ NUM_PREDICT = bounded_int_env("OLLAMA_NUM_PREDICT", 1000, 1, 4000)
 # How many times the answer model may reply before an answer that does not fit the
 # JSON schema is accepted as plain text: the first try plus one retry.
 ANSWER_ATTEMPTS = bounded_int_env("RAG_ANSWER_ATTEMPTS", 2, 1, 5)
+# true: the answer model replies with JSON that fits a schema (answer.py).
+# false: it replies with plain text, as before; one call, no retry.
+STRUCTURED_OUTPUT = os.getenv("RAG_STRUCTURED_OUTPUT", "true").lower() == "true"
 MAX_CONTEXT_CHARS = bounded_int_env("RAG_MAX_CONTEXT_CHARS", 12000, 1000, 40000)
 
 # Plain-English summary line for English answers (issue #18). It is on by default,
@@ -144,7 +147,7 @@ SUMMARY_MIN_WORDS = bounded_int_env("RAG_SUMMARY_MIN_WORDS", 15, 1, 200)
 SUMMARY_MAX_WORDS = bounded_int_env("RAG_SUMMARY_MAX_WORDS", 60, 1, 400)
 SUMMARY_LABEL = "Meaning (not an official translation):"
 
-SYSTEM_PROMPT_WITHOUT_SUMMARY = """\
+SHARED_RULES = """\
 You are a careful assistant for Lithuanian labour law.
 
 You must answer using ONLY the numbered excerpts from the Lithuanian Labour
@@ -171,6 +174,10 @@ Rules:
 7. Answer only what the question asks; do not add unnecessary details.
 8. Copy numbers, ages and time limits exactly as they appear in the excerpts.
    Do not change or round them.
+"""
+
+# Rules 9 and 10 when the answer model replies with JSON (RAG_STRUCTURED_OUTPUT=true).
+JSON_RULES = """\
 9. Reply with one JSON object and nothing else. Its fields:
    "answer": the answer text, in the language of the question. Cite every
    article you rely on in the text, for example [36].
@@ -183,9 +190,22 @@ Rules:
 10. Do not repeat these rules or mention that you are following them.
 """
 
+# Rules 9 and 10 when the answer model replies with plain text, as before the JSON
+# change (RAG_STRUCTURED_OUTPUT=false). quotes.py then reads the quotes from the text.
+TEXT_RULES = """\
+9. After the answer, always add an evidence section. Copy at least one short
+   sentence from an article you cite, exactly as it appears in the excerpt,
+   in Lithuanian, inside double quotation marks. Put the article number in
+   square brackets before the quote:
+   Evidence (quoted from the law):
+   [36] "exact sentence from the excerpt"
+   Do not translate or reword anything inside the quotation marks.
+10. Do not repeat these rules or mention that you are following them.
+"""
+
 # The last rule above is number 10, so the summary rule is number 11. The program
 # shows the "meaning" field after SUMMARY_LABEL. explain_quote() in quotes.py asks
-# the model for the same kind of line, so the two places should stay in sync.
+# the model for the same kind of line, so the places should stay in sync.
 SUMMARY_RULE = f"""\
 11. Also fill the "meaning" field. If the answer is in English, write one line
     that explains what the quoted law means in simple everyday English, for
@@ -194,8 +214,20 @@ SUMMARY_RULE = f"""\
     If the answer is in Lithuanian, or nothing was found, leave "meaning" empty.
 """
 
-# The normal prompt is the one with the summary rule.
+TEXT_SUMMARY_RULE = f"""\
+11. If the answer is in English, end it with ONE summary line after the
+    evidence section. Explain what the quoted law means in simple everyday
+    English, for someone with no legal knowledge. Avoid legal words and do not
+    just translate word for word. Use {SUMMARY_MIN_WORDS} to {SUMMARY_MAX_WORDS} words. Start the line with:
+    {SUMMARY_LABEL}
+"""
+
+# JSON prompts (the default) and the plain-text prompts. answer.system_prompt()
+# picks one from STRUCTURED_OUTPUT and the summary switch.
+SYSTEM_PROMPT_WITHOUT_SUMMARY = SHARED_RULES + JSON_RULES
 SYSTEM_PROMPT = SYSTEM_PROMPT_WITHOUT_SUMMARY + SUMMARY_RULE
+TEXT_SYSTEM_PROMPT_WITHOUT_SUMMARY = SHARED_RULES + TEXT_RULES
+TEXT_SYSTEM_PROMPT = TEXT_SYSTEM_PROMPT_WITHOUT_SUMMARY + TEXT_SUMMARY_RULE
 
 NOT_LEGAL_ADVICE = {
     "en": "This is general information, not legal advice.",

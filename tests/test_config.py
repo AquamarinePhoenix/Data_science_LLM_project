@@ -18,6 +18,7 @@ ENV_NAMES = [
     "RAG_RETRIEVE_ONLY",
     "RAG_SUMMARY_MIN_WORDS",
     "RAG_SUMMARY_MAX_WORDS",
+    "RAG_STRUCTURED_OUTPUT",
 ]
 
 
@@ -186,3 +187,21 @@ def test_the_summary_rule_comes_after_the_last_rule_of_the_prompt_without_summar
     )
     assert config.SUMMARY_RULE.startswith("11. ")
     assert "9. Reply with one JSON object and nothing else." in config.SYSTEM_PROMPT_WITHOUT_SUMMARY
+
+
+def test_structured_output_is_on_by_default(reload_config):
+    assert reload_config().STRUCTURED_OUTPUT is True
+
+
+def test_structured_output_can_be_switched_off(reload_config, monkeypatch):
+    monkeypatch.setenv("RAG_STRUCTURED_OUTPUT", "false")
+    settings = reload_config()
+    assert settings.STRUCTURED_OUTPUT is False
+
+
+def test_json_and_text_prompts_share_rules_one_to_eight():
+    assert config.SYSTEM_PROMPT.startswith(config.SHARED_RULES)
+    assert config.TEXT_SYSTEM_PROMPT.startswith(config.SHARED_RULES)
+    assert config.TEXT_SYSTEM_PROMPT == (
+        config.SHARED_RULES + config.TEXT_RULES + config.TEXT_SUMMARY_RULE
+    )

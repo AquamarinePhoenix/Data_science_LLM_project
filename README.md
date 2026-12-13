@@ -377,6 +377,7 @@ All settings are in `raglib/config.py`. Each one can be set with an environment 
 | Seed | `OLLAMA_SEED` | 42 |
 | Context window (set explicitly so text is not cut off) | `OLLAMA_NUM_CTX` | 8192 |
 | Max answer tokens | `OLLAMA_NUM_PREDICT` | 1000 |
+| JSON answers (false = plain-text answers, as before) | `RAG_STRUCTURED_OUTPUT` | true |
 | Answer model replies before plain text is accepted (first try + retries) | `RAG_ANSWER_ATTEMPTS` | 2 |
 | Thinking/reasoning mode | `think: false` in Ollama requests | disabled |
 | Embedding batch size | `RAG_EMBED_BATCH_SIZE` | 16 |
@@ -528,6 +529,12 @@ note saying what was wrong. If it still fails, the `answer` field is kept when
 it can be read, and the record shows `output_check.structured: false`.
 `"found": false` means no fallback quote is added.
 
+Set `RAG_STRUCTURED_OUTPUT=false` (in the environment or `.env`) to go back to
+plain-text answers: the earlier prompt (rules 9 and 11 ask for an
+`Evidence (quoted from the law):` section and a `Meaning` line), one call with
+no schema and no retry, and quotes read from the text. The number check runs
+in both modes. Each record stores the choice in `settings.structured_output`.
+
 **Number check.** Small models sometimes change a number while copying it, for
 example writing 16 where the law says "aštuoniolikos" (18). `raglib.numbers`
 reads digits and number words in English and Lithuanian, in every case form
@@ -580,7 +587,7 @@ Data_science_LLM_project/
 |   |-- ollama_client.py # Ollama HTTP calls
 |   |-- log.py           # logging
 |   `-- config.py        # settings
-|-- tests/               # 426 tests, no Ollama needed
+|-- tests/               # 440 tests, no Ollama needed
 |-- index/<model>/       # generated, in .gitignore
 `-- logs/                # qa_log.jsonl, examples_*.json, retrieval_*.json, summary_comparison_*.json
 ```

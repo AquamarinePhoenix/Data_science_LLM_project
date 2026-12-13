@@ -438,6 +438,7 @@ def make_record(
             "use_keyword_bonus": run_settings["use_keyword_bonus"],
             "use_cross_encoder": run_settings["use_cross_encoder"],
             "use_summary": run_settings["use_summary"],
+            "structured_output": config.STRUCTURED_OUTPUT,
             "summary_min_words": config.SUMMARY_MIN_WORDS,
             "summary_max_words": config.SUMMARY_MAX_WORDS,
         },

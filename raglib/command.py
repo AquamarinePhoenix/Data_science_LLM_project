@@ -95,7 +95,9 @@ def number_check_text(number_check: dict | None) -> str:
 
 def output_check_text(output_check: dict | None) -> str | None:
     """Only shown when the JSON reply needed a retry or could not be used."""
-    if not output_check or output_check["attempts"] <= 1 and output_check["structured"]:
+    if not output_check or output_check.get("format") in {"text", "none"}:
+        return None
+    if output_check["attempts"] <= 1 and output_check["structured"]:
         return None
     if output_check["structured"]:
         return f"Answer format: JSON after {output_check['attempts']} attempts"

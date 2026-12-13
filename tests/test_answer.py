@@ -231,7 +231,9 @@ def test_json_reply_is_shown_as_answer_with_evidence(monkeypatch):
         f'[36] "{SENTENCE}"'
     )
     assert result["structured"]["quotes"] == [{"article": "36", "quote": SENTENCE}]
-    assert result["output_check"] == {"structured": True, "attempts": 1, "errors": []}
+    assert result["output_check"] == {
+        "format": "json", "structured": True, "attempts": 1, "errors": [],
+    }
 
 
 def test_english_json_reply_shows_the_meaning_after_the_label(monkeypatch):
@@ -301,3 +303,48 @@ def test_parse_structured_answer_ignores_thinking_and_code_fences():
     reply = "<think>plan</think>```json\n" + json_reply() + "\n```"
     parsed = raglib.answer.parse_structured_answer(reply, use_summary=True)
     assert parsed["answer"] == "Tris mėnesius [36]."
+
+
+# RAG_STRUCTURED_OUTPUT=false: plain text, as before the JSON change
+
+def test_text_mode_sends_no_schema_and_the_text_prompt(monkeypatch):
+    fake = patch_generate(monkeypatch, f'Atsakymas [36].\n[36] "{SENTENCE}"')
+    result = raglib.answer.ask_answer_model(
+        "Kiek trunka?", [make_passage()], VERSION, "model-x", structured_output=False
+    )
+    assert fake.formats == [None]
+    assert fake.systems == [config.TEXT_SYSTEM_PROMPT]
+    assert result["answer"] == f'Atsakymas [36].\n[36] "{SENTENCE}"'
+    assert result["structured"] is None
+    assert result["output_check"]["format"] == "text"
+
+
+def test_text_mode_without_summary_uses_the_text_prompt_without_summary(monkeypatch):
+    fake = patch_generate(monkeypatch, "Three months [36].")
+    raglib.answer.ask_answer_model(
+        "How long?", [make_passage()], VERSION, "model-x",
+        use_summary=False, structured_output=False,
+    )
+    assert fake.systems == [config.TEXT_SYSTEM_PROMPT_WITHOUT_SUMMARY]
+
+
+def test_text_mode_makes_one_call_and_strips_thinking(monkeypatch):
+    fake = patch_generate(monkeypatch, "<think>plan</think>Atsakymas [36].")
+    result = raglib.answer.ask_answer_model(
+        "Kiek trunka?", [make_passage()], VERSION, "model-x", structured_output=False
+    )
+    assert len(fake.models) == 1
+    assert result["answer"] == "Atsakymas [36]."
+
+
+def test_the_setting_chooses_the_mode_when_no_argument_is_given(monkeypatch):
+    monkeypatch.setattr(config, "STRUCTURED_OUTPUT", False)
+    fake = patch_generate(monkeypatch, "Atsakymas [36].")
+    raglib.answer.ask_answer_model("Kiek trunka?", [make_passage()], VERSION, "model-x")
+    assert fake.formats == [None]
+
+
+def test_text_prompt_asks_for_the_evidence_section_and_the_meaning_label():
+    assert "9. After the answer, always add an evidence section." in config.TEXT_SYSTEM_PROMPT
+    assert config.SUMMARY_LABEL in config.TEXT_SUMMARY_RULE
+    assert "JSON" not in config.TEXT_SYSTEM_PROMPT

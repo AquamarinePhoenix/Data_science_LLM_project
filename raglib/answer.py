@@ -282,20 +282,51 @@ def strip_thinking(answer: str) -> str:
     return THINKING_PATTERN.sub("", answer).strip()
 
 
+def system_prompt_for(use_summary: bool, structured_output: bool) -> str:
+    """The JSON or plain-text system prompt, with or without the summary rule."""
+    if structured_output:
+        if use_summary:
+            return config.SYSTEM_PROMPT
+        return config.SYSTEM_PROMPT_WITHOUT_SUMMARY
+    if use_summary:
+        return config.TEXT_SYSTEM_PROMPT
+    return config.TEXT_SYSTEM_PROMPT_WITHOUT_SUMMARY
+
+
 def ask_answer_model(
     question: str,
     retrieved: list[dict],
     version: dict,
     answer_model: str,
     use_summary: bool = True,
+    structured_output: bool | None = None,
 ) -> dict:
-    """Ask the answer model. Its quotes are not checked here."""
+    """Ask the answer model. Its quotes are not checked here.
+
+    structured_output (default: config.STRUCTURED_OUTPUT) chooses a JSON reply
+    or a plain-text reply.
+    """
+    if structured_output is None:
+        structured_output = config.STRUCTURED_OUTPUT
     language = detect_language(question)
     prompt, used_passages = build_prompt(question, retrieved, version, language)
+    system_prompt = system_prompt_for(use_summary, structured_output)
 
-    system_prompt = config.SYSTEM_PROMPT
-    if not use_summary:
-        system_prompt = config.SYSTEM_PROMPT_WITHOUT_SUMMARY
+    if not structured_output:
+        response = generate(prompt, system_prompt, answer_model)
+        answer = strip_thinking(response.get("response") or "")
+        if not answer:
+            raise RuntimeError(f"The answer model '{answer_model}' gave an empty answer.")
+        return {
+            "answer": answer,
+            "language": language,
+            "notice": config.NOT_LEGAL_ADVICE[language],
+            "prompt": prompt,
+            "used_passages": used_passages,
+            "ollama_response": response,
+            "structured": None,
+            "output_check": {"format": "text", "structured": False, "attempts": 1, "errors": []},
+        }
 
     schema = answer_schema(use_summary)
     responses = []
@@ -329,6 +360,7 @@ def ask_answer_model(
         "ollama_response": add_token_counts(responses),
         "structured": structured,
         "output_check": {
+            "format": "json",
             "structured": structured is not None,
             "attempts": len(responses),
             "errors": errors,
@@ -357,5 +389,5 @@ def make_no_relevant_answer_result(question: str) -> dict:
         "used_passages": [],
         "ollama_response": {},
         "structured": None,
-        "output_check": {"structured": False, "attempts": 0, "errors": []},
+        "output_check": {"format": "none", "structured": False, "attempts": 0, "errors": []},
     }

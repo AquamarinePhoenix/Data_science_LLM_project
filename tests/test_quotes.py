@@ -417,3 +417,12 @@ def test_quote_with_another_changed_letter_is_not_verified():
     text = "Teisę turi darbuotojas, auginantis vaiką iki aštuonerių metų, ir kiti."
     passage = {"article": "40", "title": "x", "text": text}
     assert verify_quote("darbuotojas, auginantis vaiką iki aštuonių metų", "40", [passage]) is False
+
+
+def test_text_answer_still_gets_the_number_check(monkeypatch):
+    monkeypatch.setattr(raglib.quotes, "generate", FakeGenerate())
+    result = make_answer_result(f'Per šešis mėnesius [36].\n[36] "{SENTENCE}"', "lt")
+    result["structured"] = None
+    checked = raglib.quotes.check_quotes("Klausimas?", result, "model-a")
+    assert checked["quotes"][0]["verified"] is True
+    assert checked["number_check"]["unsupported"] == ["6"]
