@@ -411,7 +411,7 @@ def test_ask_question_logs_the_four_stages_in_order(ask_setup, quiet_logs):
     assert stage_names(quiet_logs) == [
         "1. Learn query mappings", "2. Primary embedding score",
         "3. Rerank with cross encoder", "4. Ask the answer model",
-        "5. Check quotes", "6. Save record",
+        "5. Check quotes and numbers", "6. Save record",
     ]
     assert sum(text.startswith("Completed stage") for text in quiet_logs) == 6
 

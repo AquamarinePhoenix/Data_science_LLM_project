@@ -6,7 +6,8 @@ import re
 import unicodedata
 
 from raglib import config
-from raglib.answer import strip_thinking
+from raglib.answer import EVIDENCE_HEADING, strip_thinking
+from raglib.numbers import check_numbers
 from raglib.ollama_client import generate
 from raglib.summary import find_summary
 
@@ -32,14 +33,34 @@ def squash_spaces(text: str) -> str:
     return SPACES_PATTERN.sub(" ", text).strip()
 
 
+def quote_forms(needle: str) -> list[str]:
+    """The quote as written, without a period the model added at the end, and
+    with its first letter in the other case ("Darbuotojas" for "darbuotojas")."""
+    forms = []
+    for text in (needle, needle.rstrip(".;:,").rstrip()):
+        if not text:
+            continue
+        forms.append(text)
+        forms.append(text[0].swapcase() + text[1:])
+    return list(dict.fromkeys(forms))
+
+
 def verify_quote(quote: str, article: str, retrieved: list[dict]) -> bool:
-    """True if the quote is a real part of the cited article's text."""
+    """True if the quote is a real part of the cited article's text.
+
+    Only two small differences are allowed: a period the model adds after a
+    copied part of a sentence, and the case of the first letter.
+    """
     needle = squash_spaces(quote)
     if not needle:
         return False
 
+    forms = quote_forms(needle)
     for item in retrieved:
-        if item["article"] == article and needle in squash_spaces(item["text"]):
+        if item["article"] != article:
+            continue
+        text = squash_spaces(item["text"])
+        if any(form in text for form in forms):
             return True
     return False
 
@@ -133,12 +154,14 @@ def add_fallback_quote(
     retrieved: list[dict],
     answer_model: str,
     use_summary: bool = True,
+    cited: list[str] | None = None,
 ) -> tuple[str, dict | None]:
     """Add one exact quote from an article the answer cites.
 
     An answer that cites no article ("not found in the Code") gets no quote.
     """
-    cited = cited_articles(answer)
+    if cited is None:
+        cited = cited_articles(answer)
     candidates = []
     for item in retrieved:
         if item["article"] in cited:
@@ -151,7 +174,13 @@ def add_fallback_quote(
     if not quote:
         return answer, None
 
-    evidence = f'\n\nEvidence (quoted from the law):\n[{item["article"]}] "{quote}"'
+    heading = EVIDENCE_HEADING[language]
+    quote_line = f'[{item["article"]}] "{quote}"'
+    if heading in answer:
+        # The model's evidence section is already there: add the quote under it.
+        evidence = "\n" + quote_line
+    else:
+        evidence = f"\n\n{heading}\n{quote_line}"
     # Only one summary per answer: keep the Meaning line the model already wrote.
     if language == "en" and use_summary and find_summary(answer) is None:
         evidence += "\n" + explain_quote(question, item["article"], quote, answer_model)
@@ -213,6 +242,56 @@ def add_missing_meaning_line(
     return answer
 
 
+NUMBER_WARNING = {
+    "en": (
+        "Check these numbers: {numbers}. They do not appear in the cited articles, "
+        "so the answer may have changed them. The quoted law is the reliable source."
+    ),
+    "lt": (
+        "Patikrinkite šiuos skaičius: {numbers}. Jų nėra cituojamuose straipsniuose, "
+        "todėl atsakyme jie galėjo būti pakeisti. Patikimas šaltinis yra cituojamas įstatymas."
+    ),
+}
+
+
+def articles_relied_on(answer: str, structured: dict | None, quotes: list[dict]) -> list[str]:
+    """Articles the answer cites, from the JSON fields, the quotes and the text."""
+    articles = []
+    sources = cited_articles(answer)
+    if structured is not None:
+        sources = structured["articles"] + sources
+    sources += [quote["article"] for quote in quotes]
+    for article in sources:
+        if article not in articles:
+            articles.append(article)
+    return articles
+
+
+def check_answer_numbers(
+    question: str,
+    answer: str,
+    cited: list[str],
+    used_passages: list[dict],
+) -> dict:
+    """Every number in the answer must appear in a cited passage (or the question).
+
+    When the answer cites nothing, every passage the model saw counts.
+    """
+    cited_passages = [item for item in used_passages if item["article"] in cited]
+    if not cited_passages:
+        cited_passages = used_passages
+    result = check_numbers(answer, [item["text"] for item in cited_passages], question)
+    result["checked_articles"] = list(dict.fromkeys(item["article"] for item in cited_passages))
+    return result
+
+
+def add_number_warning(answer: str, language: str, number_check: dict) -> str:
+    if number_check["ok"]:
+        return answer
+    numbers = ", ".join(number_check["unsupported"])
+    return answer.rstrip() + "\n\n" + NUMBER_WARNING[language].format(numbers=numbers)
+
+
 def check_quotes(
     question: str,
     answer_result: dict,
@@ -225,11 +304,28 @@ def check_quotes(
     language = answer_result["language"]
     used_passages = answer_result["used_passages"]
 
-    quotes = extract_quotes(answer, used_passages)
+    structured = answer_result.get("structured")
+
+    if structured is not None:
+        quotes = [
+            {
+                "article": quote["article"],
+                "quote": quote["quote"],
+                "verified": verify_quote(quote["quote"], quote["article"], used_passages),
+                "added_by_program": False,
+            }
+            for quote in structured["quotes"]
+        ]
+    else:
+        quotes = extract_quotes(answer, used_passages)
 
     if not has_verified_quote(quotes):
+        # An answer that says nothing was found gets no quote.
+        cited = None
+        if structured is not None:
+            cited = articles_relied_on(answer, structured, []) if structured["found"] else []
         answer, fallback_quote = add_fallback_quote(
-            question, answer, language, used_passages, answer_model, use_summary
+            question, answer, language, used_passages, answer_model, use_summary, cited
         )
         if fallback_quote is not None:
             quotes.append(fallback_quote)
@@ -238,8 +334,17 @@ def check_quotes(
         answer = add_missing_meaning_line(question, answer, quotes, answer_model)
     answer = add_query_refinement_if_not_found(answer, language, quotes)
 
+    number_check = check_answer_numbers(
+        question,
+        answer,
+        articles_relied_on(answer, structured, quotes),
+        used_passages,
+    )
+    answer = add_number_warning(answer, language, number_check)
+
     checked_result = dict(answer_result)
     checked_result["answer"] = answer
     checked_result["original_answer"] = original_answer
     checked_result["quotes"] = quotes
+    checked_result["number_check"] = number_check
     return checked_result

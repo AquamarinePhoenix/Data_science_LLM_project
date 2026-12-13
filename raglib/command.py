@@ -82,6 +82,31 @@ def print_quotes(record: dict) -> None:
         print(f'  [{status}] [{quote["article"]}] "{quote["quote"]}"{added}')
 
 
+def number_check_text(number_check: dict | None) -> str:
+    """For example "Number check: ok (3, 14)" or "Number check: NOT IN LAW: 16"."""
+    if not number_check:
+        return "Number check: not run"
+    if not number_check["ok"]:
+        return "Number check: NOT IN THE CITED ARTICLES: " + ", ".join(number_check["unsupported"])
+    if not number_check["numbers"]:
+        return "Number check: ok (no numbers)"
+    return "Number check: ok (" + ", ".join(number_check["numbers"]) + ")"
+
+
+def output_check_text(output_check: dict | None) -> str | None:
+    """Only shown when the JSON reply needed a retry or could not be used."""
+    if not output_check or output_check["attempts"] <= 1 and output_check["structured"]:
+        return None
+    if output_check["structured"]:
+        return f"Answer format: JSON after {output_check['attempts']} attempts"
+    if output_check["attempts"] == 0:
+        return None
+    return (
+        f"Answer format: no valid JSON after {output_check['attempts']} attempts "
+        f"({output_check['errors'][-1]}); showing the text as it came"
+    )
+
+
 def summary_text(summary: dict) -> str:
     """One printed line, for example "Summary: 34 words, ok (limit 15-60 words)"."""
     status = summary["status"]
@@ -115,6 +140,10 @@ def print_result(record: dict) -> None:
     print()
     print("Quote check:")
     print_quotes(record)
+    print(number_check_text(record.get("number_check")))
+    format_text = output_check_text(record.get("output_check"))
+    if format_text:
+        print(format_text)
     print()
     print(record["notice"])
     print(

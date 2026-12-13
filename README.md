@@ -150,13 +150,17 @@ log.
    is instructed to rely only on those excerpts, cite articles, copy evidence
    exactly, and state when the excerpts do not answer the question. English
    answers include the plain-language summary instruction unless summaries
-   are disabled.
-5. **Check quotes and complete the response.** `raglib.quotes` checks citations
-   and quotes against the passages actually used in the prompt. If no quote
-   verifies, it can append an exact quote from a cited retrieved article.
-   English answers can receive a missing summary line. If no verified quote
-   establishes an answer, the response can ask the user to clarify the
-   question. A general-information, not-legal-advice notice is included.
+   are disabled. The model replies with JSON that Ollama constrains to a
+   schema (see "Structured answers" below); a reply that breaks the schema is
+   retried once.
+5. **Check quotes and numbers and complete the response.** `raglib.quotes`
+   checks citations and quotes against the passages actually used in the
+   prompt. If no quote verifies, it can append an exact quote from a cited
+   retrieved article. English answers can receive a missing summary line. If
+   no verified quote establishes an answer, the response can ask the user to
+   clarify the question. `raglib.numbers` then checks that every number in the
+   answer appears in a cited article, and adds a warning when one does not.
+   A general-information, not-legal-advice notice is included.
 6. **Create and save the record.** The pipeline records the original question,
    detected language, selected law version, search queries and settings,
    retrieved passages and whether they were used in the prompt, answer,
@@ -373,6 +377,7 @@ All settings are in `raglib/config.py`. Each one can be set with an environment 
 | Seed | `OLLAMA_SEED` | 42 |
 | Context window (set explicitly so text is not cut off) | `OLLAMA_NUM_CTX` | 8192 |
 | Max answer tokens | `OLLAMA_NUM_PREDICT` | 1000 |
+| Answer model replies before plain text is accepted (first try + retries) | `RAG_ANSWER_ATTEMPTS` | 2 |
 | Thinking/reasoning mode | `think: false` in Ollama requests | disabled |
 | Embedding batch size | `RAG_EMBED_BATCH_SIZE` | 16 |
 | Law version (empty = newest) | `RAG_LAW_VALID_FROM` | none |
@@ -500,8 +505,40 @@ The optional changes help a little on the 19 questions but not in the earlier ch
 | Index | `index.py`, `ollama_client.py` | Passages are embedded without an instruction, vectors are L2-normalised and saved to `embeddings.npy`, metadata to `index.json`. A SHA-256 fingerprint detects changed files. |
 | Search | `search.py` | The question is embedded (with the Qwen3 instruction only for Qwen3 models) and compared with the passages of one version. |
 | Answer | `answer.py` | The prompt has only the excerpts, article numbers, version and question. The model must use no outside knowledge, say when the excerpts do not answer, and add an evidence quote. `num_ctx` and `seed` are fixed. |
-| Quote check | `quotes.py` | Each `[article] "quote"` is checked against the retrieved text, ignoring spaces and line breaks. If no quote is verified, one exact sentence from the cited article is added (marked "added by program"). |
+| Quote check | `quotes.py` | Each quote from the JSON reply is checked against the retrieved text, ignoring spaces and line breaks. If no quote is verified, one exact sentence from the cited article is added (marked "added by program"). |
+| Number check | `numbers.py` | Every number in the answer, in digits or words, must appear in a cited article or in the question. Otherwise a warning is added to the answer. |
 | Log | `log.py` | One JSON line per question: question, version, passages and scores, settings, both models, answer, quote checks, time and token counts. |
+
+**Structured answers.** The answer model gets a JSON schema through Ollama's
+`format` option and replies with
+
+```json
+{"answer": "...", "found": true, "articles": ["36"],
+ "quotes": [{"article": "36", "quote": "exact Lithuanian sentence"}],
+ "meaning": "plain-English line (English answers only)"}
+```
+
+The program checks the reply (types, non-empty answer, article numbers) and
+builds the printed text from it: the answer, the evidence quotes, and for
+English the `Meaning (not an official translation):` line. Because the format
+is fixed, thinking text, half-written evidence sections and quotes that contain
+quotation marks no longer break the parsing. A reply that is not valid JSON
+(for example cut off by `OLLAMA_NUM_PREDICT`) is asked for again once, with a
+note saying what was wrong. If it still fails, the `answer` field is kept when
+it can be read, and the record shows `output_check.structured: false`.
+`"found": false` means no fallback quote is added.
+
+**Number check.** Small models sometimes change a number while copying it, for
+example writing 16 where the law says "aštuoniolikos" (18). `raglib.numbers`
+reads digits and number words in English and Lithuanian, in every case form
+("trisdešimt dviejų" is 32, "vieną šimtą šešiasdešimt aštuonias" is 168), and
+skips article references and dates. Each number in the answer must also be in
+an article the answer cites, or in the question. If not, the answer ends with a
+warning naming the numbers, and the record has `number_check.ok: false` with
+the `unsupported` numbers. The printed result shows `Number check: ok (...)` or
+`Number check: NOT IN THE CITED ARTICLES: ...`. A number the answer worked out
+itself (for example "14 days" for "dvi savaitės") is also flagged, so the
+warning means "check this", not "this is wrong".
 
 **Language of the answer.** We detect the language from function words, not from single letters. An English question that quotes a Lithuanian term (`What is 'išeitinė išmoka'?`) is answered in English. When it is unclear, the answer is in English.
 
@@ -537,12 +574,13 @@ Data_science_LLM_project/
 |   |-- search.py        # retrieval, word list, bonus
 |   |-- answer.py        # prompt and answer model
 |   |-- quotes.py        # quote check
+|   |-- numbers.py       # number check: numbers in the answer must be in the law
 |   |-- summary.py       # the Meaning line and its word count
 |   |-- models.py        # installed model lists, menu choice, ":latest"
 |   |-- ollama_client.py # Ollama HTTP calls
 |   |-- log.py           # logging
 |   `-- config.py        # settings
-|-- tests/               # 368 tests, no Ollama needed
+|-- tests/               # 426 tests, no Ollama needed
 |-- index/<model>/       # generated, in .gitignore
 `-- logs/                # qa_log.jsonl, examples_*.json, retrieval_*.json, summary_comparison_*.json
 ```

@@ -194,6 +194,19 @@ def test_generate_sends_the_answer_model_it_was_given(monkeypatch):
     assert sent["system"] == "be careful"
 
 
+def test_generate_sends_no_format_unless_asked(monkeypatch):
+    fake = install(monkeypatch, FakeRequests([FakeResponse({})]))
+    ollama_client.generate("p", "s", "m")
+    assert "format" not in fake.posts[0]["json"]
+
+
+def test_generate_sends_the_json_schema_as_format(monkeypatch):
+    fake = install(monkeypatch, FakeRequests([FakeResponse({})]))
+    schema = {"type": "object", "properties": {"answer": {"type": "string"}}}
+    ollama_client.generate("p", "s", "m", schema)
+    assert fake.posts[0]["json"]["format"] == schema
+
+
 def test_generate_turns_off_streaming_and_thinking(monkeypatch):
     fake = install(monkeypatch, FakeRequests([FakeResponse({})]))
     ollama_client.generate("p", "s", "m")

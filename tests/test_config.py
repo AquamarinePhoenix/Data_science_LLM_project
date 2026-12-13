@@ -171,7 +171,7 @@ def test_prompt_without_summary_never_asks_for_a_meaning_line():
 
 def test_summary_rule_asks_for_everyday_words_within_the_limits():
     rule = config.SUMMARY_RULE
-    assert config.SUMMARY_LABEL in rule
+    assert '"meaning"' in rule
     assert "everyday" in rule
     assert f"{config.SUMMARY_MIN_WORDS} to {config.SUMMARY_MAX_WORDS} words" in rule
 
@@ -185,4 +185,4 @@ def test_the_summary_rule_comes_after_the_last_rule_of_the_prompt_without_summar
         "10. Do not repeat these rules or mention that you are following them."
     )
     assert config.SUMMARY_RULE.startswith("11. ")
-    assert "9. After the answer, always add an evidence section." in config.SYSTEM_PROMPT_WITHOUT_SUMMARY
+    assert "9. Reply with one JSON object and nothing else." in config.SYSTEM_PROMPT_WITHOUT_SUMMARY

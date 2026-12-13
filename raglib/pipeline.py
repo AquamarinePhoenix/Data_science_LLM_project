@@ -418,6 +418,8 @@ def make_record(
         "retrieved": recorded_passages,
         "answer": checked_result["answer"],
         "quotes": checked_result["quotes"],
+        "number_check": checked_result.get("number_check"),
+        "output_check": checked_result.get("output_check"),
         "notice": checked_result["notice"],
         "models": {"answer": run_settings["answer_model"], "embedding": embedding_model},
         "settings": {
@@ -592,7 +594,7 @@ def ask_question(
         )
     write_answer_to_log("Generated answer", answer_result["answer"], run_id)
     checked_result = run_stage(
-        "5. Check quotes",
+        "5. Check quotes and numbers",
         lambda: check_quotes(question, answer_result, answer_model, use_summary),
         run_id,
     )

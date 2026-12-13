@@ -309,3 +309,111 @@ def test_check_quotes_keeps_one_meaning_line_when_it_adds_its_own_quote(monkeypa
     assert checked["quotes"][-1]["added_by_program"] is True
     assert checked["answer"].count(MEANING) == 1
     assert fake.models == []
+
+
+# structured answers and the number check
+
+def make_structured_result(answer, language, quotes, found=True, articles=("36",)):
+    result = make_answer_result(answer, language)
+    result["structured"] = {
+        "answer": answer,
+        "found": found,
+        "articles": list(articles),
+        "quotes": quotes,
+        "meaning": "",
+    }
+    return result
+
+
+def test_check_quotes_uses_the_json_quotes(monkeypatch):
+    fake = FakeGenerate()
+    monkeypatch.setattr(raglib.quotes, "generate", fake)
+    # A quote with inner quotation marks could not be read back from the text.
+    result = make_structured_result(
+        "Tris mėnesius [36].", "lt", [{"article": "36", "quote": SENTENCE}]
+    )
+    checked = raglib.quotes.check_quotes("Klausimas?", result, "model-a")
+    assert checked["quotes"] == [
+        {"article": "36", "quote": SENTENCE, "verified": True, "added_by_program": False}
+    ]
+    assert fake.models == []
+
+
+def test_check_quotes_adds_no_fallback_quote_when_json_says_not_found(monkeypatch):
+    monkeypatch.setattr(raglib.quotes, "generate", FakeGenerate())
+    result = make_structured_result(
+        "Atsakymo ištraukose nėra [36].", "lt", [], found=False, articles=()
+    )
+    checked = raglib.quotes.check_quotes("Klausimas?", result, "model-a")
+    assert checked["quotes"] == []
+    assert "Patikslinkite klausimą" in checked["answer"]
+
+
+def test_check_quotes_adds_a_fallback_quote_from_the_json_articles(monkeypatch):
+    monkeypatch.setattr(raglib.quotes, "generate", FakeGenerate())
+    result = make_structured_result("Tris mėnesius.", "lt", [])
+    checked = raglib.quotes.check_quotes("Klausimas?", result, "model-a")
+    assert [quote["added_by_program"] for quote in checked["quotes"]] == [True]
+
+
+def test_check_quotes_warns_about_a_number_that_is_not_in_the_cited_article(monkeypatch):
+    monkeypatch.setattr(raglib.quotes, "generate", FakeGenerate())
+    answer = f'Per šešis mėnesius [36].\n[36] "{SENTENCE}"'
+    checked = raglib.quotes.check_quotes("Klausimas?", make_answer_result(answer, "lt"), "model-a")
+    assert checked["number_check"]["ok"] is False
+    assert checked["number_check"]["unsupported"] == ["6"]
+    assert checked["number_check"]["checked_articles"] == ["36"]
+    assert checked["answer"].endswith(
+        raglib.quotes.NUMBER_WARNING["lt"].format(numbers="6")
+    )
+
+
+def test_check_quotes_accepts_numbers_from_the_cited_article(monkeypatch):
+    monkeypatch.setattr(raglib.quotes, "generate", FakeGenerate())
+    answer = f'Per 3 mėnesius [36].\n[36] "{SENTENCE}"'
+    checked = raglib.quotes.check_quotes("Klausimas?", make_answer_result(answer, "lt"), "model-a")
+    assert checked["number_check"] == {
+        "ok": True, "numbers": ["3"], "unsupported": [], "checked_articles": ["36"],
+    }
+    assert checked["answer"] == answer
+
+
+def test_number_from_an_article_the_answer_does_not_cite_is_not_accepted(monkeypatch):
+    monkeypatch.setattr(raglib.quotes, "generate", FakeGenerate())
+    other = {"article": "41", "title": "Kita", "text": "41 straipsnis. Kita\nTerminas yra šeši mėnesiai."}
+    result = make_answer_result(f'Per šešis mėnesius [36].\n[36] "{SENTENCE}"', "lt")
+    result["used_passages"] = [PASSAGE, other]
+    checked = raglib.quotes.check_quotes("Klausimas?", result, "model-a")
+    assert checked["number_check"]["unsupported"] == ["6"]
+
+
+def test_quote_with_an_added_period_after_part_of_a_sentence_is_verified():
+    part = SENTENCE.split(" nuo ")[0] + "."
+    assert verify_quote(part, "36", RETRIEVED) is True
+
+
+def test_fallback_quote_for_a_lithuanian_answer_has_a_lithuanian_heading(monkeypatch):
+    monkeypatch.setattr(raglib.quotes, "generate", FakeGenerate())
+    answer, _ = add_fallback_quote("Klausimas?", "Atsakymas [36].", "lt", RETRIEVED, "model-a")
+    assert "Įrodymai (citata iš įstatymo):" in answer
+    assert "Evidence" not in answer
+
+
+def test_fallback_quote_goes_under_an_existing_evidence_heading(monkeypatch):
+    monkeypatch.setattr(raglib.quotes, "generate", FakeGenerate())
+    start = 'Atsakymas [36].\n\nĮrodymai (citata iš įstatymo):\n[36] "Išgalvota"'
+    answer, _ = add_fallback_quote("Klausimas?", start, "lt", RETRIEVED, "model-a")
+    assert answer.count("Įrodymai") == 1
+
+
+def test_quote_whose_first_letter_was_capitalised_is_verified():
+    text = "Teisę turi darbuotojas, auginantis vaiką iki aštuonerių metų, ir kiti."
+    passage = {"article": "40", "title": "x", "text": text}
+    quote = "Darbuotojas, auginantis vaiką iki aštuonerių metų."
+    assert verify_quote(quote, "40", [passage]) is True
+
+
+def test_quote_with_another_changed_letter_is_not_verified():
+    text = "Teisę turi darbuotojas, auginantis vaiką iki aštuonerių metų, ir kiti."
+    passage = {"article": "40", "title": "x", "text": text}
+    assert verify_quote("darbuotojas, auginantis vaiką iki aštuonių metų", "40", [passage]) is False
