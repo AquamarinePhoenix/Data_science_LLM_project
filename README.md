@@ -293,6 +293,31 @@ default; `--retrieve-only` enables the behavior for an individual command.
 
 `python main.py` without a command opens a menu. Option 1 chooses the models.
 
+### Web chat (Streamlit)
+
+The same pipeline can be used from a chat page in the browser. Install the UI
+extra once, then start it from the project root (Ollama must be running and the
+index built):
+
+```bash
+pip install -e ".[ui]"
+streamlit run app.py
+```
+
+The page opens at http://localhost:8501 and runs fully locally. Each answer
+shows the answer text with its evidence and meaning line, a warning when the
+number check fails, and three expandable parts: the quote check (verified or
+not), the retrieved passages with their embedding, lexical and cross-encoder
+scores, and run details (law version, search queries, models, time, tokens,
+answer format). The sidebar chooses the answer model, the law text (Lithuanian
+or the English translation), the law version, and switches for JSON answers,
+reranking, the lexical bonus, the word list, the meaning line and retrieve-only
+mode. The current pipeline stage is shown while an answer is being made.
+
+Questions asked on the page are saved to `logs/qa_log.jsonl` with mode `ui`.
+Unlike `chat`, the page does not learn new keyword mappings, so it does not
+change `keyword_mapping.json`; mappings already saved are still used.
+
 ### Choosing models (issue #19)
 
 | | Answer model | Embedding model |
@@ -567,6 +592,7 @@ A test compares the two versions article by article. Articles not changed by law
 ```text
 Data_science_LLM_project/
 |-- main.py              # entry point: the menu, or a command for command.py
+|-- app.py               # Streamlit web chat (streamlit run app.py)
 |-- pyproject.toml
 |-- docs/                # consolidated Lithuanian Code versions (read)
 |   `-- reference/       # amending law and English translation (never read)
