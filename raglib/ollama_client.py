@@ -96,22 +96,29 @@ def embed_question(question: str, embedding_model: str) -> np.ndarray:
     return normalise_rows(vector.reshape(1, -1))[0]
 
 
-def generate(prompt: str, system: str, answer_model: str) -> dict:
+def generate(
+    prompt: str,
+    system: str,
+    answer_model: str,
+    output_format: dict | None = None,
+) -> dict:
+    """Ask the answer model. With output_format (a JSON schema) Ollama only lets
+    the model write JSON that fits the schema."""
     # num_ctx is set explicitly because Ollama silently cuts a prompt that does not fit.
-    return post_to_ollama(
-        "/api/generate",
-        {
-            "model": answer_model,
-            "prompt": prompt,
-            "system": system,
-            "stream": False,
-            "think": False,
-            "options": {
-                "num_ctx": config.NUM_CTX,
-                "temperature": config.TEMPERATURE,
-                "top_p": config.TOP_P,
-                "seed": config.SEED,
-                "num_predict": config.NUM_PREDICT,
-            },
+    payload = {
+        "model": answer_model,
+        "prompt": prompt,
+        "system": system,
+        "stream": False,
+        "think": False,
+        "options": {
+            "num_ctx": config.NUM_CTX,
+            "temperature": config.TEMPERATURE,
+            "top_p": config.TOP_P,
+            "seed": config.SEED,
+            "num_predict": config.NUM_PREDICT,
         },
-    )
+    }
+    if output_format is not None:
+        payload["format"] = output_format
+    return post_to_ollama("/api/generate", payload)
