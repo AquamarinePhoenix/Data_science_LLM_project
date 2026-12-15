@@ -296,12 +296,14 @@ default; `--retrieve-only` enables the behavior for an individual command.
 ### Web chat (Streamlit)
 
 The same pipeline can be used from a chat page in the browser. Install the UI
-extra once, then start it from the project root (Ollama must be running and the
-index built):
+extra once, then run `app.py` from VS Code with **Run Without Debugging**
+(Ctrl+F5), or start it from the project root in a terminal. The app launches
+Streamlit using the selected Python interpreter. Ollama must be running and the
+index built.
 
 ```bash
 pip install -e ".[ui]"
-streamlit run app.py
+python app.py
 ```
 
 The page opens at http://localhost:8501 and runs fully locally. Each answer

@@ -13,6 +13,9 @@ from __future__ import annotations
 import contextlib
 import io
 import re
+import subprocess
+import sys
+from pathlib import Path
 
 import streamlit as st
 
@@ -21,6 +24,22 @@ from raglib.index import list_versions
 from raglib.models import answer_model_names, full_model_name
 from raglib.ollama_client import list_installed_models
 from raglib.pipeline import ask_question, ensure_document_index, make_run_settings
+
+if not st.runtime.exists():
+    project_root = Path(__file__).resolve().parent
+    raise SystemExit(
+        subprocess.call(
+            [
+                sys.executable,
+                "-m",
+                "streamlit",
+                "run",
+                str(Path(__file__).resolve()),
+                *sys.argv[1:],
+            ],
+            cwd=project_root,
+        )
+    )
 
 STAGE_PATTERN = re.compile(r"Starting stage: (.+)$")
 EXAMPLE_QUESTIONS = [
